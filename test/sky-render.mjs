@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 if (process.env.RUN_WEBGL_TESTS !== "1") {
@@ -105,7 +106,7 @@ void main(){
       depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: {
         uRes: { value: [canvas.width, canvas.height] }, uPx: { value: Math.min(devicePixelRatio, 1.5) },
-        uZoom: { value: 1 }, uTime: { value: 0 }, uMoonDir: { value: [0, 0, -1] },
+        uZoom: { value: 1 }, uTime: { value: 0 }, uMoonDir: { value: [0, 0, -1] }, uMoonShape: { value: [0.0105, 0] },
       },
     });
     probes.push(material);
@@ -165,7 +166,7 @@ void main(){
 const browserCheck = checkSky.toString();
 const source = fs.readFileSync(new URL("../src/sea.js", import.meta.url), "utf8");
 const bundle = await build({
-  stdin: { contents: source + "\nexport { SEA_FS, SEA_VS, WebGLRenderer, ShaderMaterial, BufferGeometry, Float32BufferAttribute, Mesh, Camera };", resolveDir: process.cwd(), loader: "js" },
+  stdin: { contents: source + "\nexport { SEA_FS, SEA_VS, WebGLRenderer, ShaderMaterial, BufferGeometry, Float32BufferAttribute, Mesh, Camera };", resolveDir: path.dirname(fileURLToPath(new URL("../src/sea.js", import.meta.url))), loader: "js" },
   bundle: true, write: false, format: "esm", platform: "browser",
 });
 let report;

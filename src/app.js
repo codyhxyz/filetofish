@@ -3,7 +3,7 @@ import {
   TRACKS, initMusic, setMusicTrack, nextMusicTrack, getMusicTrack,
   syncMusicToTime, setMusicSoundOn, getMusicVolume, setMusicVolume, duckMusic
 } from "./music.js";
-import { Sea, WEATHERS, fxFromSearch } from "./sea.js";
+import { Sea, WEATHERS, fxFromSearch, rolledWeather } from "./sea.js";
 import { mountExploration } from "./explore.js";
 import { setUnderwaterDepth } from "./underwater-audio.mjs";
 import {
@@ -1670,8 +1670,8 @@ if (sea) {
   const pin = /[?&]wx=([a-z]+)/.exec(location.search);
   if (pin && WEATHERS.indexOf(pin[1]) >= 0) { wxManual = true; applyWeather(pin[1]); }
   else if (!tp) {
-    const roll = Math.random();
-    if (roll < 0.18) applyWeather(roll < 0.10 ? "rain" : "fog");
+    const rolled = rolledWeather(Math.random());
+    if (rolled) applyWeather(rolled);
     else syncWeather(new Date(), true);
   }
 }
