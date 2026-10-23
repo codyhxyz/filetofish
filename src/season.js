@@ -28,3 +28,10 @@ export const eve = now.eve;
 
 /* untagged items are year-round; tagged ones only show in their season */
 export const inSeason = (item, s = season) => !item.season || item.season === s;
+
+/* CSS hangs seasonal styling off [data-season] / [data-eve] on whatever root
+   it is given, so stylesheets never need their own copy of the rule above */
+export function markSeason(el) {
+  if (season) el.dataset.season = season;
+  if (eve) el.dataset.eve = "";
+}
