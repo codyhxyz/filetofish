@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { loadSea } from "./helpers/sea-module.mjs";
 
-const { timeBlendForDate } = await loadSea();
-const at = (h, m = 0, s = 0, ms = 0) => timeBlendForDate(new Date(2024, 0, 1, h, m, s, ms));
+const { timeBlendForDate, skyTuning } = await loadSea();
+const year = skyTuning(null);
+const at = (h, m = 0, s = 0, ms = 0) => timeBlendForDate(new Date(2024, 0, 1, h, m, s, ms), year);
 
 assert.deepEqual(at(12), ["day", "day", 0.375]);
 assert.deepEqual(at(18), ["day", "dusk", 0.5]);

@@ -6,12 +6,13 @@ import {
   BufferGeometry, Float32BufferAttribute, Mesh, Scene, Camera, BoxGeometry,
   BackSide, NoBlending, NoToneMapping, LinearSRGBColorSpace, HalfFloatType, UnsignedByteType, LinearMipmapLinearFilter,
 } from "three";
+import { HALLOWEEN, season, eve, inSeason } from "./season.js";
 
 /* ---------------------------------------------------------------- weather */
 /* label is what the clock strip prints; light/ambient grade the fish stage,
    css is an accent for UI text. Everything below `haze` is shader state and
-   gets cross-faded, never read by app.js. */
-export const WEATHERS = ["dawn", "sunrise", "day", "dusk", "night", "fog", "rain"];
+   gets cross-faded, never read by app.js. A scene tagged with a `season` only
+   joins the cycle and ?wx= in that season (see WEATHERS). */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* amt  = fog, rain, stars, glitter      (uAmt)
@@ -88,24 +89,87 @@ const SCENES = {
     cloudB: [0.265, 0.320, 0.315], cloudA: [0.560, 0.615, 0.605, 0.50],
     amt: [0.34, 1.0, 0.0, 0.06], amt2: [0.0, 0.25, 0.85, 0.22],
   },
+  /* October only. A bruise of a sky with the last of the fire still on the
+     rim, and a green that does not belong to any sunset lying on the water.
+     The water stays dark and blue-violet so the green reads as haze over it
+     rather than the sea itself turning. No sun disc: by now it is the moon's. */
+  hallow: {
+    season: HALLOWEEN,
+    label: "hallow", css: "#C69CFF", light: [0.88, 0.74, 1.00], ambient: 0.66,
+    deep: [0.030, 0.022, 0.085], shal: [0.230, 0.150, 0.360], foam: [0.54, 0.74, 0.48],
+    sky: [0.960, 0.470, 0.140], sky2: [0.135, 0.040, 0.230],
+    sun: [-0.28, -0.04, -1.0], key: [-0.30, 0.58, -0.76], sunCol: [1.00, 0.42, 0.12],
+    haze: [0.310, 0.450, 0.220],
+    cloudB: [0.150, 0.050, 0.200], cloudA: [0.960, 0.430, 0.200, 0.18],
+    amt: [0.16, 0.0, 0.55, 0.60], amt2: [0.0, 0.70, 0.62, 0.40], moon: [-0.24, 0.155, -1.0, 1.0],
+  },
 };
+export const weathersIn = s => Object.keys(SCENES).filter(k => inSeason(SCENES[k], s));
+export const WEATHERS = weathersIn(season);
+
+/* --------------------------------------------------------------- seasons */
+/* The clock, the moon and the odds of weather rolling in are the same models
+   all year; a season only changes their numbers. Tagged entries in SEASONAL
+   are laid over YEAR through inSeason, the eve's over October's.
+     nightfall  hours the after-noon stops move, labels and keyframes alike
+     evening    the sky every dusk and night stop becomes. Night too, so the
+                reel wraps through midnight without a seam
+     odds       chance a page load rolls rain or fog instead of the clock's sky
+     moon       rise/lean/sway shape its arc (see celestialForDate); radius is
+                its angular size, full 0..1 swings the terminator round to us
+     bats       how many are out, per scene, 0..1 */
+const ARC = { rise: 0.78, lean: 0.38, sway: 1 };
+const YEAR = {
+  nightfall: 0, evening: null, odds: { rain: 0.10, fog: 0.08 },
+  moon: { ...ARC, radius: 0.0105, full: 0 }, bats: {},
+};
+const SEASONAL = [
+  /* October: dark by eight, fog off the water, and a big low hunter's moon
+     that crosses the frame instead of climbing straight out of the top of it */
+  { season: HALLOWEEN, nightfall: -1, odds: { rain: 0.06, fog: 0.22 },
+    moon: { rise: 0.36, lean: 0, sway: 1.3, radius: 0.042, full: 1 },
+    bats: { dusk: 0.6, night: 0.35, hallow: 1 } },
+  /* the 31st: from dusk on there is only one sky, and nothing rolls in over it */
+  { season: HALLOWEEN, eve: true, evening: "hallow", odds: { rain: 0, fog: 0 } },
+];
 
 /* Labels still use broad periods; the rendered sky never does. Visual
    keyframes hold through midday/deep night, then map every clock instant
-   directly through sunrise and sunset instead of starting a timed cross-fade. */
-export function weatherForDate(d) {
+   directly through sunrise and sunset instead of starting a timed cross-fade.
+   Each label holds until its hour. */
+const LABEL_STOPS = [
+  [5.0, "night"],     /* deep dark */
+  [6.5, "dawn"],      /* sun still under the rim */
+  [8.25, "sunrise"],  /* low warm sun */
+  [17.75, "day"], [20.5, "dusk"], [24, "night"],
+];
+const TIME_STOPS = [
+  [0, "night"], [4.5, "night"], [5.75, "dawn"], [7.375, "sunrise"],
+  [9, "day"], [17, "day"], [19, "dusk"], [21, "night"], [24, "night"],
+];
+export function skyTuning(s = season, isEve = eve) {
+  const t = Object.assign({}, YEAR, ...SEASONAL.filter(e => inSeason(e, s) && (!e.eve || isEve)));
+  const bend = ([h, w]) => [h > 12 && h < 24 ? h + t.nightfall : h,
+                            t.evening && (w === "dusk" || w === "night") ? t.evening : w];
+  return { ...t, labels: LABEL_STOPS.map(bend), stops: TIME_STOPS.map(bend) };
+}
+const TUNED = skyTuning();
+
+export function weatherForDate(d, { labels } = TUNED) {
   const h = d.getHours() + d.getMinutes() / 60;
-  if (h < 5.0) return "night";     /* deep dark */
-  if (h < 6.5) return "dawn";      /* sun still under the rim */
-  if (h < 8.25) return "sunrise";  /* low warm sun */
-  if (h < 17.75) return "day";
-  if (h < 20.5) return "dusk";
-  return "night";
+  return labels.find(([until]) => h < until)[1];
+}
+/* the small chance a load opens on rain or fog instead of the clock's sky */
+export function rolledWeather(roll, { odds } = TUNED) {
+  if (roll < odds.rain) return "rain";
+  return roll < odds.rain + odds.fog ? "fog" : null;
 }
 
 /* Celestial positions are continuous, unlike weather keyframes. The horizon
    crossings are deliberately shared by the sun and moon, but their opposite
-   phases keep both bodies moving while the weather scene stays unchanged. */
+   phases keep both bodies moving while the weather scene stays unchanged.
+   The sun always keeps ARC; the moon's arc is tuning, so a season can hang it
+   low enough to stay in a frame that only looks ~20 degrees up. */
 const TAU = Math.PI * 2;
 const unit3 = (x, y, z) => {
   const l = Math.hypot(x, y, z) || 1;
@@ -115,29 +179,28 @@ const smoothstep = (x, a, b) => {
   const k = clamp((x - a) / (b - a), 0, 1);
   return k * k * (3 - 2 * k);
 };
-export function celestialForDate(d) {
+/* -> uMoonShape: angular radius, fullness */
+const moonShape = ({ moon }) => [moon.radius, moon.full];
+export function celestialForDate(d, { moon } = TUNED) {
   const h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600 + d.getMilliseconds() / 36e5;
   const sunPhase = (h - 6) * TAU / 24;
-  const body = phase => {
+  const body = (phase, arc) => {
     const s = Math.sin(phase);
-    return unit3(0.28 * Math.cos(phase) - 0.34 * s, 0.78 * s - 0.08, -1 + 0.38 * Math.max(s, 0));
+    return unit3(arc.sway * (0.28 * Math.cos(phase) - 0.34 * s), arc.rise * s - 0.08, -1 + arc.lean * Math.max(s, 0));
   };
-  const moonY = 0.78 * Math.sin(sunPhase + Math.PI) - 0.08;
+  const moonY = moon.rise * Math.sin(sunPhase + Math.PI) - 0.08;
   return {
-    sun: body(sunPhase),
-    moon: body(sunPhase + Math.PI),
+    sun: body(sunPhase, ARC),
+    moon: body(sunPhase + Math.PI, moon),
     moonVisibility: smoothstep(moonY, -0.18, 0.08),
+    moonShape: moonShape({ moon }),
   };
 }
-const TIME_STOPS = [
-  [0, "night"], [4.5, "night"], [5.75, "dawn"], [7.375, "sunrise"],
-  [9, "day"], [17, "day"], [19, "dusk"], [21, "night"], [24, "night"],
-];
-export function timeBlendForDate(d) {
+export function timeBlendForDate(d, { stops } = TUNED) {
   const h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600 + d.getMilliseconds() / 36e5;
   let i = 1;
-  while (h > TIME_STOPS[i][0]) i++;
-  const a = TIME_STOPS[i - 1], b = TIME_STOPS[i];
+  while (h > stops[i][0]) i++;
+  const a = stops[i - 1], b = stops[i];
   return [a[1], b[1], (h - a[0]) / (b[0] - a[0])];
 }
 
@@ -151,8 +214,11 @@ export function paletteOf(name) { return PAL[name] || PAL.day; }
 /* ------------------------------------------------------- packed uniforms */
 /* One flat float array per scene so clock interpolation and weather fades use
    the same small loop. Slots 42..45 are the fish grade; 46..49 are the moon's
-   independent direction and visibility. */
-const NF = 50;
+   independent direction and visibility; 50 is how many bats are out, which is
+   tuning rather than scene art and stays at zero for anyone who asked the page
+   to hold still. */
+const NF = 51;
+const STILL = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const PACK = {};
 const MOON_DOWN = [0.38, 0.02, -1.0, 0.0];
@@ -162,6 +228,7 @@ for (const k in SCENES) {
   a.set(nrm(s.sun), 15); a.set(nrm(s.key), 18); a.set(s.sunCol, 21); a.set(s.haze, 24);
   a.set(s.cloudB, 27); a.set(s.cloudA, 30); a.set(s.amt, 34); a.set(s.amt2, 38);
   a.set(s.light, 42); a[45] = s.ambient; a.set(nrm(moon), 46); a[49] = moon[3];
+  a[50] = STILL ? 0 : TUNED.bats[k] || 0;
   PACK[k] = a;
 }
 
@@ -231,6 +298,14 @@ uniform vec4 uAmt;
 uniform vec4 uAmt2;
 uniform vec3 uMoonDir;
 uniform float uMoon;
+/* the moon's angular radius and fullness. (0.0105, 0) is the year-round
+   gibbous; fullness swings its light round to face the camera. */
+uniform vec2 uMoonShape;
+#define MOON_R uMoonShape.x
+#define MOON_LIT normalize(mix(vec3(-0.48, 0.24, 0.84), vec3(0.0, 0.0, 1.0), uMoonShape.y))
+/* the aureole widens with the disc, so a big moon still glows past its limb */
+#define MOON_HALO (650.0*0.0105*0.0105/(MOON_R*MOON_R))
+uniform float uBats;
 /* uFx: per-technique switches from ?fx= (see fxFromSearch). 1 = on, 0 = classic.
    uRaw: 1 = emit unfinished HDR radiance for a post pass, 0 = finish() here. */
 uniform vec4 uFx; uniform float uRaw;
@@ -418,16 +493,28 @@ float moonBody(vec3 dv){
 #ifdef SEA_CAPTURE
   aa = max(aa, fwidth(length(dv))*0.5);
 #endif
-  return 1.0 - smoothstep(0.0105 - aa, 0.0105 + aa, length(dv));
+  return 1.0 - smoothstep(MOON_R - aa, MOON_R + aa, length(dv));
+}
+/* Offset from the moon's centre, measured on the image plane. Off-axis a
+   58 degree lens really does stretch a disc into an egg; at 0.0105 nobody
+   sees it, a big October moon would. The capture has no frame: the sphere. */
+vec3 moonOffset(vec3 rd){
+#ifdef SEA_CAPTURE
+  return rd - uMoonDir;
+#else
+  vec3 f = -uView[2];
+  float mf = max(dot(uMoonDir, f), 1e-3);
+  return (rd/max(dot(rd, f), 1e-3) - uMoonDir/mf)*mf;
+#endif
 }
 /* A small gibbous sphere, not two overlapping circles. Surface markings stay
    attached to its tangent plane as it travels; broad maria, no crater dots. */
 vec3 moonSurface(vec3 dv){
   vec3 right = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
   vec3 up = cross(right, uMoonDir);
-  vec2 p = vec2(dot(dv, right), dot(dv, up))/0.0105;
+  vec2 p = vec2(dot(dv, right), dot(dv, up))/MOON_R;
   vec3 n = vec3(p, sqrt(max(0.0, 1.0 - dot(p,p))));
-  float light = smoothstep(-0.08, 0.72, dot(n, normalize(vec3(-0.48, 0.24, 0.84))));
+  float light = smoothstep(-0.08, 0.72, dot(n, MOON_LIT));
   float maria = smoothstep(0.30, 0.68, fbm(p*3.1 + vec2(4.7, 9.2)));
   return vec3(0.92, 0.94, 0.90)*(0.09 + 1.45*light)*(0.78 + 0.22*maria);
 }
@@ -452,7 +539,7 @@ vec3 skyClassic(vec3 rd, float t, bool solarDisc){
   if (solarDisc && DISC > 0.001) s = mix(s, min(uSunCol*1.42, vec3(1.0)), sunBody(rd - uSun)*DISC);
 #endif
   if (uMoon > 0.001) {
-    vec3 dv = rd - uMoonDir;
+    vec3 dv = moonOffset(rd);
     float disc = moonBody(dv);
     if (disc > 0.0) s = mix(s, moonSurface(dv)*0.60, disc*uMoon*(1.0 - m1*0.92));
   }
@@ -521,11 +608,11 @@ vec3 skyScatter(vec3 rd, float t, bool solarDisc){
   s += glare*(1.0 - m1*0.80)*(1.0 - FOG*0.55);
 
   if (uMoon > 0.001) {
-    vec3 dv = rd - uMoonDir;
+    vec3 dv = moonOffset(rd);
     float mr = length(dv);
     float visible = uMoon*(1.0 - m1*0.92)*(1.0 - m2*0.55)
                   * (1.0 - FOG*0.90)*smoothstep(-0.012, 0.025, rd.y);
-    s += MOON_COL*(visible*0.025)*exp(-mr*mr*650.0);
+    s += MOON_COL*(visible*0.025)*exp(-mr*mr*MOON_HALO);
     float disc = moonBody(dv);
     if (disc > 0.0) s = mix(s, moonSurface(dv), disc*visible);
   }
@@ -548,6 +635,55 @@ vec3 sky(vec3 rd, float t){
   if (FX_RAYS > 0.5) c += aerialGlow(rd);
   return c;
 }
+/* ------------------------------------------------------------------ bats */
+/* A few flat cut-outs flapping across the low sky in October; uBats is how
+   many are out and at zero none of this runs. Silhouettes with a one-pixel
+   edge, never lit, so they sit in the cel frame the way the clouds do and
+   read best crossing the moon. The direct view only: a bat is gone before
+   the reflection capture would have caught it. BATS caps the flock. */
+#define BATS 6
+const vec3 BAT_COL = vec3(0.040, 0.022, 0.055);
+/* p in half-wingspans, body at the origin; flap -1..1 drops and lifts the
+   tips. Distances are vertical, not euclidean -- at thirty pixels across
+   nobody can tell, and it keeps the scalloped trailing edge one line. */
+float batShape(vec2 p, float flap, float aa){
+  p.x = abs(p.x);
+  float body = (length(p/vec2(0.10, 0.19)) - 1.0)*0.10;
+  float ear = max(max(p.y - 0.30, 0.10 - p.y), abs(p.x - 0.065) - 0.04*(0.30 - p.y)/0.18);
+  float x = clamp(p.x, 0.0, 1.0);
+  float top = 0.07 + x*flap*0.40 + 0.22*x*(1.0 - x);
+  float bottom = top - 0.04 - 0.46*(1.0 - x) + 0.11*sin(fract(x*2.86)*3.1416);
+  float wing = max(max(p.y - top, bottom - p.y), p.x - 1.0);
+  return 1.0 - smoothstep(-aa, aa, min(body, min(ear, wing)));
+}
+/* azimuth/elevation, so the flock keeps its place in the world as the
+   camera turns; each bat makes repeated crossings, and skips some */
+float bats(vec3 rd, float t){
+  vec2 q = vec2(atan(rd.x, -rd.z), rd.y);
+  float px = skyPixel()*uLens.x, cover = 0.0;
+  for (int i = 0; i < BATS; i++) {
+    float fi = float(i);
+    if (fi + 0.5 > uBats*float(BATS)) break;
+    float h1 = hash21(vec2(fi, 3.1)), h2 = hash21(vec2(fi, 8.7));
+    float k = t/(7.0 + 6.0*h1) + h2*7.0, n = floor(k), f = fract(k);
+    float hn = hash21(vec2(fi*7.3 + 1.0, n));
+    if (hn > 0.78) continue;
+    float dir = hn < 0.39 ? 1.0 : -1.0;
+    float size = mix(0.016, 0.028, hash21(vec2(n, fi + 4.2)));
+    vec2 c = vec2(dir*mix(-1.0, 1.0, f) + 0.012*sin(t*3.7 + h1*20.0),
+                  0.05 + 0.20*hash21(vec2(n, fi + 9.1)) + 0.05*sin(f*3.1416 + h2*6.0)
+                  + 0.010*sin(t*5.0 + h2*30.0));
+    vec2 p = (q - c)/size;
+    if (abs(p.x) > 1.1 || abs(p.y) > 0.9) continue;
+    float flap = sin(t*(9.0 + 4.0*h1) + h2*6.2832);
+    cover = max(cover, batShape(p - vec2(0.0, flap*0.08), flap, px/size));
+  }
+  return cover;
+}
+vec3 withBats(vec3 c, vec3 rd, float t){
+  if (uBats < 0.001) return c;
+  return mix(c, mix(BAT_COL, unmapc(BAT_COL), FX_SKY), bats(rd, t));
+}
 ${SEA_FINISH_GLSL}
 void main(){
 #ifdef SEA_CAPTURE
@@ -564,7 +700,7 @@ void main(){
   vec3 cDeepR = mix(cDeep, unmapc(cDeep), FX_SKY), cShalR = mix(cShal, unmapc(cShal), FX_SKY);
   vec3 cFoamR = mix(cFoam, unmapc(min(cFoam, vec3(0.95))), FX_SKY), cSkyR = mix(cSky, unmapc(cSky), FX_SKY);
   vec3 uHazeR = mix(uHaze, unmapc(uHaze), FX_SKY), uSunColR = mix(uSunCol, unmapc(uSunCol), FX_SKY);
-  if (rd.y > -0.0022) col = sky(rd, t);
+  if (rd.y > -0.0022) col = withBats(sky(rd, t), rd, t);
   else {
     float dist = -ro.y/rd.y;
     vec2 p = (ro + rd*dist).xz;
@@ -943,12 +1079,15 @@ export function Sea(canvas) {
     cloudB: cur.subarray(27, 30), cloudA: cur.subarray(30, 34),
     amt: cur.subarray(34, 38), amt2: cur.subarray(38, 42),
   };
-  const celestial = new Float32Array(7);
+  /* sun, moon, moon visibility, then the moon's radius and fullness */
+  const celestial = new Float32Array(9);
+  celestial.set(moonShape(TUNED), 7);
   let hasCelestial = false, celestialMs = null;
   const updateCelestial = d => {
     const c = celestialForDate(d);
     celestialMs = d.getTime();
     celestial.set(c.sun, 0); celestial.set(c.moon, 3); celestial[6] = c.moonVisibility;
+    celestial.set(c.moonShape, 7);
     hasCelestial = true; dirty = true;
   };
   const applyCelestial = () => {
@@ -967,6 +1106,7 @@ export function Sea(canvas) {
     uniforms.uZoom.value = zoom;
     uniforms.uWaveIntensity.value = waveIntensity;
     uniforms.uMoon.value = cur[49];
+    uniforms.uBats.value = cur[50];
   };
 
   const DUR = 2.0;                 /* seconds for a full weather change */
@@ -983,7 +1123,7 @@ export function Sea(canvas) {
     cDeep: V.deep, cShal: V.shal, cFoam: V.foam, cSky: V.sky, cSky2: V.sky2,
     uSun: V.sun, uKey: V.key, uSunCol: V.sunCol, uHaze: V.haze,
     uCloudB: V.cloudB, uCloudA: V.cloudA, uAmt: V.amt, uAmt2: V.amt2,
-    uMoonDir: cur.subarray(46, 49), uMoon: cur[49], uFx: fxv,
+    uMoonDir: cur.subarray(46, 49), uMoon: cur[49], uMoonShape: celestial.subarray(7, 9), uBats: cur[50], uFx: fxv,
     uZoom: zoom, uWaveIntensity: waveIntensity, uEye: eye, uView: view, uLens: lens,
     uTune: tune, uRip: rip, uTime: 0, uRes: [2, 2], uPx: 1, uRaw: 0,
     uEnvironment: null, uHasEnvironment: false, uFallbackEnvironment: fallbackEnvironment?.texture || null,
