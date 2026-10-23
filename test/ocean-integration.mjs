@@ -1,66 +1,14 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import vm from "node:vm";
 import * as THREE from "three";
+import { Element, oceanVM } from "./helpers/ocean-vm.mjs";
 
-// Run the real runtime, geometry and controller in Node; only DOM, audio and
-// GPU calls are stubbed. No browser, WebGL context or folder permission needed.
-const source = fs.readFileSync(new URL("../src/ocean.js", import.meta.url), "utf8")
-  .replace(/^import [\s\S]*? from "[^"]+";\n/gm, "")
-  .replace("export function initOcean", "function initOcean");
-class Element {
-  hidden = true;
-  style = {};
-  listeners = {};
-  children = new Map();
-  classList = { add() {}, remove() {}, toggle() {} };
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  querySelector(key) {
-    if (!this.children.has(key)) this.children.set(key, new Element());
-    return this.children.get(key);
-  }
-  querySelectorAll() { return []; }
-  appendChild() {}
-  setAttribute() {}
-  setPointerCapture() {}
-  releasePointerCapture() {}
-  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
-}
-const root = new Element(), host = new Element(), doc = new Element(), win = new Element();
-root.host = host;
-doc.hidden = false;
-doc.body = new Element();
-doc.createElement = () => new Element();
-let renderers = 0, renderer, clock = 0, nextFrame, frameData, blocked = false;
-class Renderer {
-  constructor(options) { this.options = options; renderer = this; renderers++; }
-  setClearColor(color, alpha) { this.alpha = alpha; }
-  setPixelRatio() {}
-  setSize() {}
-  setRenderTarget(target) { this.target = target; }
-  clear() { if (!this.target) this.screenAlpha = this.alpha; }
-  render(scene) { this.scenes.push(scene); }
-  scenes = [];
-}
-const context = vm.createContext({ ...THREE, WebGLRenderer: Renderer,
-  document: doc, window: win, location: { search: "?demo" },
-  innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
-  performance: { now: () => clock },
-  requestAnimationFrame: fn => { nextFrame = fn; }, setTimeout() {},
-  addEventListener: win.addEventListener.bind(win),
-  SND: { voice: { step: 0.01 } }, speak: () => ({ stop() {} }), beats: () => 1,
-  isOn: () => false, setOn() {}, audio: () => null, sfx() {},
-});
-vm.runInContext(source, context);
+// Out of season, so this suite means the same thing in October as in May;
+// test/ocean-season.mjs covers what October changes.
+const { context, root, host, doc, win, gpu, tick, fire } = oceanVM();
+let frameData, blocked = false;
 const ocean = context.initOcean(root, {
   embedded: true, isBlocked: () => blocked, onFrame: data => { frameData = data; },
 });
-const tick = (count = 1) => {
-  for (let i = 0; i < count; i++) { clock += 50; renderer.scenes = []; nextFrame(clock); }
-};
-const fire = (target, type, event = {}) => {
-  for (const fn of target.listeners[type] || []) fn(event);
-};
 const key = (name, extra = {}, type = "keydown") => fire(win, type, {
   key: name, code: name === " " ? "Space" : `Key${name.toUpperCase()}`,
   preventDefault() {}, composedPath: () => [root.querySelector("#gl"), root, host], ...extra,
@@ -73,9 +21,9 @@ assert.equal(ocean.phase, "dock", "embedded demo loads without auto-diving even 
 assert.equal(ocean.perspective, "first");
 assert.equal(ocean.player.root.visible, false);
 assert.equal(ocean.camera.position.y, ocean.cam.pos.y + 1.1);
-assert.equal(renderer.options.alpha, true);
-assert.equal(renderer.screenAlpha, 0, "surface canvas reveals shell Sea");
-assert.equal(renderer.scenes.length, 2, "only dock render target and composite above water");
+assert.equal(gpu.renderer.options.alpha, true);
+assert.equal(gpu.renderer.screenAlpha, 0, "surface canvas reveals shell Sea");
+assert.equal(gpu.renderer.scenes.length, 2, "only dock render target and composite above water");
 assert.equal(win.ocean, undefined, "no folder/debug API in embedded mode");
 for (const id of ["open-real", "open-demo", "net-del", "conf-yes", "net-haul"])
   assert.equal(root.querySelector(`#${id}`).listeners.click, undefined, `${id} is inactive`);
@@ -147,8 +95,8 @@ assert.equal(ocean.cam.pos.y, 1, "jump approaches edge on the deck before crossi
 tick(35);
 assert.equal(ocean.phase, "ocean");
 assert.equal(frameData.underwater, true);
-assert.equal(renderer.screenAlpha, 1);
-const plantScene = renderer.scenes.find(scene => scene.getObjectByName("kelp-beds"));
+assert.equal(gpu.renderer.screenAlpha, 1);
+const plantScene = gpu.renderer.scenes.find(scene => scene.getObjectByName("kelp-beds"));
 const plants = plantScene.getObjectByName("kelp-beds");
 assert.equal(plants.count, 18, "plant beds have a fixed instancing budget");
 assert.equal(plants.visible, true);
@@ -199,7 +147,7 @@ assert.deepEqual(snapshot(), before);
 ocean.setMove(-1, 1); tick(2); doc.hidden = true;
 fire(doc, "visibilitychange"); before = snapshot(); tick(5);
 assert.deepEqual(snapshot(), before);
-assert.equal(renderers, 1, "all transitions reuse renderer");
+assert.equal(gpu.count, 1, "all transitions reuse renderer");
 assert.equal(frameData.phase, "dock");
 assert.equal(ocean.camera.matrixWorld.elements[13], ocean.camera.position.y, "onFrame camera matrix is current");
 const canvas = root.querySelector("#gl");
@@ -217,7 +165,7 @@ const quick = context.initOcean(reducedRoot, { embedded: true });
 quick.beginJump(); tick();
 assert.equal(quick.phase, "ocean", "reduced motion skips long jump animation");
 assert.equal(quick.guide.root.position.y, 1);
-const quietScene = renderer.scenes.find(scene => scene.getObjectByName("kelp-beds"));
+const quietScene = gpu.renderer.scenes.find(scene => scene.getObjectByName("kelp-beds"));
 const quietPlants = quietScene.getObjectByName("kelp-beds");
 tick(5);
 assert.equal(quietPlants.material.uniforms.uTime.value, 0, "reduced motion retains still plants");
@@ -237,7 +185,7 @@ assert.equal(standalone.phase, "jump");
 assert(win.ocean.world.files.length > 0);
 tick(30);
 assert.equal(standalone.phase, "ocean");
-assert(!renderer.scenes.some(scene => scene.getObjectByName("moon-jellies")),
+assert(!gpu.renderer.scenes.some(scene => scene.getObjectByName("moon-jellies")),
   "the file viewer never adds animals without files");
 const world = win.ocean.world;
 const school = world.files.find(f => f.school.n > 5).school;

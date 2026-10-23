@@ -502,3 +502,49 @@ has got to rather than on skipping the line.
 
 `/sfx` carries a `voice` cue with a slider per parameter, same as every other
 cue, because it is the same module.
+
+## October
+
+All of October the ocean is a little scarier, and on the 31st it is as scary
+as it gets. None of this is done with date checks. `src/season.js` is the only
+thing that knows what month it is, and `?season=halloween|eve|none` overrides
+it for screenshots. The ocean takes three things from it.
+
+**One TUNE override.** `SEASONAL` sits under `TUNE` and is applied once, before
+anything reads `TUNE`. The rest of the year it is not applied, and every knob
+it names (`darkAt`, `fogDeep`, `glow`, `lurkEvery`, `lurkShade`) keeps its
+year-round value. `glow: 0` and `lurkEvery: 0` mean the effect is off.
+
+**The deep gets darker, and nothing in it changes species.** Creature form is a
+reading of the file, so October adds no creatures and swaps no archetypes.
+`darkAt` moves the depth where the water reaches the abyss colour up from 1.05
+of the column to 0.72, or 0.56 on the eve. Things that live below that depth
+now glow. Each archetype's `glow` in `ARCH` says which parts burn. `eyes` is set
+on the angler, gulper, oarfish and both whales. `lamp` is set on the angler's
+lure, and on the gulper's tail tip, which is where a real gulper keeps its
+light. The geometry bakes this into a per-vertex `glow` attribute. The fish
+shader multiplies it by `TUNE.glow` and by how dark the water is around the
+animal, on the same curve as the water colour. That makes it one shader feature
+driven by data, with no per-creature branch. Glowing eyes are drawn 1.6× wide,
+because at four pixels a lit eye has to read as a lamp in murk. The tail lamp
+is baked only in October, so the rest of the year it does not exist.
+
+**Things in the fog that are not files.** Now and then a cachalot or oarfish
+body from the archetype kit passes between `lurkNear` and `lurkFar`. It is
+scaled past anything on any drive and drawn as a shadow: the water colour with
+`lurkShade` of the light taken out, softer where the body turns away. It lives
+in the water scene, not the fish scene. It is never in the near set, so it
+cannot be aimed at, netted or counted, and `test/ocean-season.mjs` holds it to
+that. It is far, slow and rare on purpose. The pier's big animals once had to
+be thinned for reading as broken geometry, and a monster you can swim up to
+and clip through is a rendering bug, not dread. So it crosses your view, never
+comes down it, and dissolves if you chase it. It never surfaces in the
+embedded pier or for `prefers-reduced-motion`.
+
+**Kelp has a few October lines.** They are ordinary entries in his one script,
+tagged `season: HALLOWEEN` (plus `eve: true` for the 31st), and `said()` keeps
+the ones that apply today. The page gets `data-season` and `data-eve` through
+`markSeason`. That is the page body standalone, or the shadow host embedded,
+which is why the rules are written for both `body[...]` and `:host(...)`. The
+stylesheet only changes two tokens: `--accent` turns pumpkin, and `--murk`
+pulls the edge of the water in.
