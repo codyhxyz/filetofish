@@ -12,6 +12,8 @@
 *{box-sizing:border-box;}
 html,body{height:100%;}
 body{
+  /* on body rather than :root, because embedded this rule becomes :host */
+  --accent:#FFC49A; --murk:rgba(2,10,18,.72);
   margin:0; overflow:hidden; background:#04121A; color:var(--ink);
   font-family:var(--f-display); -webkit-font-smoothing:antialiased;
   -webkit-tap-highlight-color:transparent; cursor:crosshair;
@@ -23,8 +25,13 @@ button{font:inherit; color:inherit; background:none; border:0; cursor:pointer; p
 
 #tint{
   position:fixed; inset:0; z-index:1; pointer-events:none;
-  background:radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 34%, rgba(2,10,18,.72) 100%);
+  background:radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 34%, var(--murk) 100%);
 }
+/* October. markSeason() marks the page -- or, embedded, the shadow host --
+   and the season is nothing but these two tokens: the accent goes to pumpkin
+   and the edge of the water closes in, more on the eve. */
+body[data-season="halloween"],:host([data-season="halloween"]){--accent:#FF9442; --murk:rgba(10,3,16,.84);}
+body[data-eve],:host([data-eve]){--murk:rgba(7,1,11,.92);}
 
 .hud{
   position:fixed; z-index:3; font-family:var(--f-mono); pointer-events:none;
@@ -40,10 +47,10 @@ button{font:inherit; color:inherit; background:none; border:0; cursor:pointer; p
   position:absolute; left:0; top:-.52rem; font-weight:400; font-size:.54rem; letter-spacing:.1em;
   color:rgba(214,238,244,.42);
 }
-#you{position:absolute; left:0; width:2.4rem; height:1px; background:#FFC49A;}
+#you{position:absolute; left:0; width:2.4rem; height:1px; background:var(--accent);}
 #you i{
   position:absolute; left:2.7rem; top:-.62rem; font-style:normal; white-space:nowrap;
-  font-size:.72rem; letter-spacing:.08em; color:#FFC49A;
+  font-size:.72rem; letter-spacing:.08em; color:var(--accent);
 }
 #you s{
   position:absolute; left:2.7rem; top:.34rem; text-decoration:none; white-space:nowrap;
@@ -118,7 +125,7 @@ body.aimed #card{opacity:1;}
   position:fixed; z-index:4; left:50%; bottom:clamp(2.2rem,8vh,5rem);
   transform:translateX(-50%); padding:.65rem 1rem;
   font-family:var(--f-mono); font-size:.62rem; letter-spacing:.16em; text-transform:uppercase;
-  color:#12222A; background:#FFC49A; border:1px solid rgba(255,255,255,.55);
+  color:#12222A; background:var(--accent); border:1px solid rgba(255,255,255,.55);
   animation:actionPulse 2.2s ease-in-out infinite;
 }
 #action[hidden]{display:none;}
@@ -156,15 +163,15 @@ body.hasnet #net{opacity:1; pointer-events:auto;}
 }
 #net button:hover{background:#EAF7FA; color:#08181E; border-color:#EAF7FA;}
 /* the thing you actually want to do with a full net is look in it */
-#net button.prime{border-color:rgba(255,196,154,.75); color:#FFC49A;}
-#net button.prime:hover{background:#FFC49A; border-color:#FFC49A; color:#12222A;}
+#net button.prime{border-color:rgba(255,196,154,.75); color:var(--accent);}
+#net button.prime:hover{background:var(--accent); border-color:var(--accent); color:#12222A;}
 #net button.danger{border-color:rgba(255,138,110,.5); color:#FFAE96;}
 #net button.danger:hover{background:#FF7A5C; border-color:#FF7A5C; color:#150604;}
 
 /* ------------------------------------------------------------- the haul */
 #haul .big{
   font-family:var(--f-display); font-size:clamp(1.4rem,3.4vw,2.1rem); letter-spacing:-.01em;
-  color:#FFC49A; margin-top:.5rem;
+  color:var(--accent); margin-top:.5rem;
 }
 #haul .species{
   margin:1.4rem auto 0; max-width:min(88vw,44rem); text-align:left;
@@ -189,7 +196,7 @@ body.hasnet #net{opacity:1; pointer-events:auto;}
 }
 .sheet[hidden]{display:none;}
 .sheet h1{margin:0; font-weight:400; font-size:clamp(1.7rem,4.6vw,2.9rem); letter-spacing:-.02em;}
-.sheet h1 i{font-style:normal; color:#FFC49A;}
+.sheet h1 i{font-style:normal; color:var(--accent);}
 .sheet p{
   margin:.9rem auto 0; max-width:36rem; font-family:var(--f-mono); font-size:.66rem;
   letter-spacing:.09em; line-height:2; color:rgba(214,238,244,.62);
@@ -216,12 +223,12 @@ body.hasnet #net{opacity:1; pointer-events:auto;}
 #scan .bar{
   width:min(70vw,26rem); height:2px; background:rgba(190,230,240,.16); margin:1.6rem auto 0;
 }
-#scan .bar i{display:block; height:100%; width:0; background:#FFC49A; transition:width .2s linear;}
+#scan .bar i{display:block; height:100%; width:0; background:var(--accent); transition:width .2s linear;}
 #scan .cnt{
   margin-top:.9rem; font-family:var(--f-mono); font-size:.62rem; letter-spacing:.16em;
   color:rgba(226,242,248,.8);
 }
-#scan .cnt b{color:#FFC49A; font-weight:400;}
+#scan .cnt b{color:var(--accent); font-weight:400;}
 #scan .now{
   margin-top:.4rem; font-family:var(--f-mono); font-size:.5rem; letter-spacing:.1em;
   color:rgba(214,238,244,.3); max-width:min(80vw,40rem); overflow:hidden;
@@ -260,7 +267,7 @@ body.talking #depth,body.talking #cross,body.talking #card{opacity:0;}
 
 #who{
   display:inline-flex; align-items:baseline; gap:.55rem; margin-left:1rem;
-  background:#FFC49A; color:#12222A; padding:.28rem .8rem;
+  background:var(--accent); color:#12222A; padding:.28rem .8rem;
   font-family:var(--f-talk); position:relative; z-index:1;
 }
 #who b{font-weight:400; font-size:.74rem; letter-spacing:.12em;}
@@ -277,7 +284,7 @@ body.talking #depth,body.talking #cross,body.talking #card{opacity:0;}
 }
 #talk-more{
   position:absolute; right:1rem; bottom:.5rem; width:.8rem; text-align:center;
-  color:#FFC49A; font-size:.55rem; line-height:1;
+  color:var(--accent); font-size:.55rem; line-height:1;
   animation:nudge 1.05s ease-in-out infinite;
 }
 #talk-more::before{content:"\25BC";}

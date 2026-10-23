@@ -15,12 +15,14 @@ import {
   Vector3, Object3D, PlaneGeometry, DoubleSide, AdditiveBlending, Vector2, Raycaster,
 } from "three";
 import { P as SND, speak, beats, isOn, setOn, audio, sfx } from "./sfx.js";
+import { HALLOWEEN, halloween, eve, inSeason, markSeason } from "./season.js";
 
 export function initOcean(root, options = {}) {
 const embedded = options.embedded === true;
 const reducedMotion = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const body = root.host || document.body;
 const $ = s => root.querySelector(s);
+markSeason(body);
 
 const TUNE = {
   /* --- the two axes that carry meaning --------------------------------- */
@@ -57,7 +59,17 @@ const TUNE = {
   fogNear: 0.0016,
   fogDeep: 0.0052,
   fogBig: 0.055,         // how much less murk a creature eats per unit of size
+  darkAt: 1.05,           // fraction of the column at which the light is gone
   snow: 2600,
+
+  /* --- october ------------------------------------------------------------
+     Year-round these are all off; SEASONAL below is the only thing that
+     turns them on. */
+  glow: 0,                // how hard the deep's eyes and lamps burn (ARCH glow)
+  lurkEvery: 0,           // mean seconds between the things in the fog; 0 is never
+  lurkNear: 380,          // ...which never come closer than this
+  lurkFar: 560,           // ...and surface no further out than this
+  lurkShade: 0.45,        // ...and how much of the light one of them takes
 
   /* --- feel -------------------------------------------------------------- */
   swimSpeed: embedded ? 10 : 52,
@@ -80,6 +92,17 @@ const TUNE = {
   chaseSide: 1.35,        // ...shoulder offset, so the crosshair stays clear
   chaseDamp: 8.0,         // ...how quickly the camera catches the body
 };
+
+/* October. The deep is the same deep -- every creature is still exactly its
+   file, and no file changes species -- but the light gives out sooner, what
+   lives where it has gone carries its own, and now and then something that is
+   not a file passes at the edge of the murk. One override, applied here and
+   nowhere else; the eve takes all of it further. */
+const SEASONAL = {
+  halloween: { darkAt: 0.72, fogDeep: 0.0062, glow: 1, lurkEvery: 150 },
+  eve:       { darkAt: 0.56, fogDeep: 0.0074, glow: 1.35, lurkEvery: 55, lurkShade: 0.6 },
+};
+if (halloween) Object.assign(TUNE, SEASONAL.halloween, eve && SEASONAL.eve);
 
 const MAX_FILES = 250000;      // past this the layout stops being comprehensible
 const TAU = Math.PI * 2;
@@ -648,28 +671,33 @@ const ARCH = [
     pF: .34, pB: .76, dep: .30, gir: .27, stretch: 1.55, tail: "fluke",
     dor: .07, dorA: .58, dorB: .74, nose: .44, noseP: 1.7,
     eyeK: .40, eyeT: .12, eyeY: .05, pect: .55, pectLen: -2.0, pectRot: .85, pectT: .30,
-    nouns: ["Whale", "Rorqual", "Finback", "Leviathan"] },
+    glow: { eyes: .8 }, nouns: ["Whale", "Rorqual", "Finback", "Leviathan"] },
 
   { key: "cachalot", pools: { lev: 2, levdeep: 3 }, seg: 12, ring: 8,
     pF: .20, pB: .70, dep: .30, gir: .28, stretch: 1.50, tail: "fluke",
     dor: .05, dorA: .62, dorB: .80, nose: .58, noseP: 3.4,
     eyeK: .38, eyeT: .30, eyeY: -.10, pect: .5, pectLen: -1.4, pectRot: .80, pectT: .38,
-    nouns: ["Cachalot", "Bowhead", "Behemoth", "Sea Bull"] },
+    glow: { eyes: .8 }, nouns: ["Cachalot", "Bowhead", "Behemoth", "Sea Bull"] },
 
   /* the deep. These only exist below the light, which -- now that depth is
-     size -- is to say only for the heavy files on the drive. */
+     size -- is to say only for the heavy files on the drive.
+     `glow` is what each one burns in October, once the water round it has
+     gone dark: `eyes` lights the eye, `lamp` the lure -- and an animal with
+     no lure of its own gets its lamp at the tip of its tail, the way a real
+     gulper does. Year-round TUNE.glow is 0 and none of it is drawn. */
   { key: "angler", pools: { deep: 3 }, fam: "code",
     pF: .34, pB: 1.20, dep: .52, gir: .32, stretch: .92, tail: "round", dor: .12,
-    lure: 1, eyeK: 1.25, nouns: ["Angler", "Monkfish", "Sea Devil", "Toadfish"] },
+    lure: 1, eyeK: 1.25, glow: { eyes: .7, lamp: 1.2 },
+    nouns: ["Angler", "Monkfish", "Sea Devil", "Toadfish"] },
 
   { key: "gulper", pools: { deep: 2 }, fam: "archive", seg: 11, ring: 5,
     pF: .24, pB: 1.95, dep: .44, gir: .28, stretch: 1.70, tail: "whip",
-    dor: .05, dorA: .20, dorB: .80, jaw: 1, eyeK: .85, eyeT: .10,
+    dor: .05, dorA: .20, dorB: .80, jaw: 1, eyeK: .85, eyeT: .10, glow: { eyes: 1, lamp: 1 },
     nouns: ["Gulper", "Pelican Eel", "Swallower", "Blackmouth"] },
 
   { key: "oarfish", pools: { deep: 2, levdeep: 1 }, fam: "doc", seg: 14, ring: 5,
     pF: .50, pB: .55, dep: .34, gir: .055, stretch: 2.0, tail: "round",
-    dor: .055, dorA: .05, dorB: .95, crest: 1, eyeK: 1.1,
+    dor: .055, dorA: .05, dorB: .95, crest: 1, eyeK: 1.1, glow: { eyes: .9 },
     nouns: ["Oarfish", "Ribbonfish", "Regalec", "King of Herrings"] },
 
   /* zero bytes: nothing is there, so there is barely anything to see */
@@ -728,12 +756,15 @@ const spineX = (t, a) => (-1 + t * 2) * a.stretch;
    baked in -- per-fish meshes are exactly the thing this view cannot afford.
    PART tags a vertex as body (0), eye white (1), pupil (2) or lure (3); the
    eye is flat and unlit, the way the main app's flatMat eyes are, and the lure
-   is the one thing in the ocean that emits instead of reflecting. */
+   is the one thing in the ocean that emits instead of reflecting. GLOW carries
+   the archetype's October burn for whichever part a vertex belongs to. */
 function archGeometry(a) {
-  const SEG = a.seg || 9, RING = a.ring || 6, peak = peakOf(a), v = [], part = [];
+  const SEG = a.seg || 9, RING = a.ring || 6, peak = peakOf(a), v = [], part = [], glow = [];
+  const G = a.glow || {}, burn = [0, G.eyes || 0, G.eyes || 0, G.lamp || 0];
   const tri = (p, q, r, k) => {
     v.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]);
     part.push(k, k, k);
+    glow.push(burn[k], burn[k], burn[k]);
   };
   /* eight triangles is a sphere at four pixels wide */
   const oct = (cx, cy, cz, R, k) => {
@@ -758,11 +789,13 @@ function archGeometry(a) {
     tri(tail, P(SEG, j + 1), P(SEG, j), 0);
   }
   const X = spineX(1, a);
+  let tip = X;                                   // where the tail ends, for a lamp
   if (a.tail === "fluke") {
     /* horizontal flukes, notched at the centre. From any angle at all this is
        the cue that says "this is not a fish, it breathes air" -- so the tips
        drop a little, or side-on the whole tail goes edge-on and disappears. */
     const FL = 0.55 * a.stretch, FH = 0.82;
+    tip = X + FL;
     const out = [];
     for (let i = 0; i <= 8; i++) {
       const u = -1 + (i / 8) * 2, au = Math.abs(u);
@@ -773,11 +806,13 @@ function archGeometry(a) {
           [out[i + 1][0], out[i + 1][2], out[i + 1][1]], 0);
   } else if (a.tail === "whip") {
     const WL = 1.15 * a.stretch, w = 0.032;
+    tip = X + WL;
     tri([X, w, 0], [X, -w, 0], [X + WL, 0, 0], 0);
     tri([X, 0, w], [X, 0, -w], [X + WL, 0, 0], 0);
   } else {
     const L = 0.42, H = 0.36;
     const cfg = { fan: [0.30, 1.7], fork: [0.62, 2.3], round: [0.02, 1] }[a.tail];
+    tip = X + L;
     const out = [];
     for (let i = 0; i <= 7; i++) {
       const u = -1 + (i / 7) * 2, au = Math.abs(u);
@@ -882,13 +917,20 @@ function archGeometry(a) {
     tri([bx - w, by, 0], [bx + w, by, 0], [tx, ty, 0], 0);
     tri([bx, by, -w], [bx, by, w], [tx, ty, 0], 0);
     oct(tx, ty + 0.07, 0, 0.135, 3);
+  } else if (G.lamp && TUNE.glow) {
+    /* October, and a lamp but no lure: it hangs off the end of the tail.
+       Baked at load like the layout, so the rest of the year it is not there
+       to be seen at all. */
+    oct(tip + 0.05, 0, 0, 0.09, 3);
   }
 
   /* the eye. A coplanar ring plus a disc -- concentric so nothing z-fights,
      and flat-facing so it survives being four pixels wide. */
   {
     const K = 6, et = a.eyeT || 0.20, er = radiusAt(et, a, peak);
-    const eR = clamp(Math.max(er * a.dep, er * a.gir) * 0.38 * (a.eyeK || 1), 0.014, 0.092);
+    /* an eye that burns in October is drawn wider, the way a lamp in murk is */
+    const eR = clamp(Math.max(er * a.dep, er * a.gir) * 0.38 * (a.eyeK || 1), 0.014, 0.092) *
+      (G.eyes && TUNE.glow ? 1.6 : 1);
     const ex = spineX(et, a), ey = er * a.dep * (a.eyeY === undefined ? 0.46 : a.eyeY);
     let ez = 0;                                  // clear the widest station the eye spans
     const dt = eR / (2 * a.stretch);
@@ -913,6 +955,7 @@ function archGeometry(a) {
   g.setAttribute("position", new BufferAttribute(new Float32Array(v), 3));
   g.computeVertexNormals();
   g.setAttribute("part", new BufferAttribute(new Float32Array(part), 1));
+  g.setAttribute("glow", new BufferAttribute(new Float32Array(glow), 1));
   return g;
 }
 
@@ -924,18 +967,21 @@ function archGeometry(a) {
    ink pass while still letting a fogged fish -- and its outline with it --
    dissolve into the murk instead of hanging there as an outlined blob. */
 const A_FLOOR = 0.15;
+/* the tail beat, in object space. Shared with the things in the fog, which
+   swim on the fishes' own body plans and so had better swim like them. */
+const TAIL_BEAT = `
+  float tail = smoothstep(-0.15, 1.0, p.x);
+  p.z += sin(beat - p.x * 2.5) * tail * tail * 0.13;`;
 const FISH_VS = `
-attribute vec3 tint; attribute vec2 pat; attribute float part, lod;
+attribute vec3 tint; attribute vec2 pat; attribute float part, lod, glow;
 uniform float uTime;
-varying vec3 vN, vC, vO, vW; varying vec2 vPat; varying float vFog, vPart, vBig, vLod;
+varying vec3 vN, vC, vO, vW; varying vec2 vPat; varying float vFog, vPart, vBig, vLod, vGlow;
 void main(){
-  vC = tint; vPat = pat; vPart = part; vO = position; vLod = lod;
+  vC = tint; vPat = pat; vPart = part; vO = position; vLod = lod; vGlow = glow;
   vN = normalize(mat3(instanceMatrix) * normal);
   vec3 p = position;
   float size = length(instanceMatrix[0].xyz);
-  float beat = uTime * (3.0 / (1.0 + size * 0.22)) + pat.y;
-  float tail = smoothstep(-0.15, 1.0, p.x);
-  p.z += sin(beat - p.x * 2.5) * tail * tail * 0.13;
+  float beat = uTime * (3.0 / (1.0 + size * 0.22)) + pat.y;${TAIL_BEAT}
   vec4 wp = instanceMatrix * vec4(p, 1.0);
   vW = wp.xyz;
   vec4 mv = modelViewMatrix * wp;
@@ -949,8 +995,8 @@ void main(){
 }`;
 const FISH_FS = `
 precision highp float;
-uniform vec3 uWater; uniform float uFog, uTime, uFogBig;
-varying vec3 vN, vC, vO, vW; varying vec2 vPat; varying float vFog, vPart, vBig, vLod;
+uniform vec3 uWater; uniform float uFog, uTime, uFogBig, uGlow, uDark;
+varying vec3 vN, vC, vO, vW; varying vec2 vPat; varying float vFog, vPart, vBig, vLod, vGlow;
 float b2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float h31(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
 float n31(vec3 p){
@@ -993,6 +1039,15 @@ void main(){
     float band = floor(clamp(k, 0.0, 0.999) * 4.0) / 3.0;  // the same hard lamp as the main app
     col = alb * (0.30 + 0.85 * band);
   }
+  /* October: what lives where the light has died carries its own. How much
+     each part burns is the archetype's (vGlow), how hard is the season's
+     (uGlow, 0 the rest of the year), and it only comes up as the water round
+     the animal goes dark -- on the same curve as the water colour, so it
+     follows TUNE.darkAt. Lit like the lure, it shrugs off most of the fog. */
+  float dark = pow(clamp(-vW.y / uDark, 0.0, 1.0), 0.92);
+  float burn = min(1.0, vGlow * uGlow * smoothstep(0.35, 0.85, dark));
+  col = mix(col, vec3(1.00, 0.78, 0.38) * (1.15 + 0.2 * sin(uTime * 1.3 + vW.x * 0.07)), burn);
+  lure = max(lure, burn);
   /* turbidity is also apparent size: a big silhouette survives scattering
      that swallows a minnow, which is what makes "you can see it from across
      the ocean" true rather than a claim */
@@ -1216,7 +1271,7 @@ const camera = new PerspectiveCamera(58, 1, 0.5, 4200);
 
 const WATER_TOP = new Color(0x2b7f9e), WATER_DEEP = new Color(0x02060c);
 const waterAt = y => WATER_TOP.clone().lerp(WATER_DEEP,
-  Math.pow(clamp(-y / (DEPTH * 1.05), 0, 1), 0.92));
+  Math.pow(clamp(-y / (DEPTH * TUNE.darkAt), 0, 1), 0.92));
 const water = new Color();
 
 const fishMat = new ShaderMaterial({
@@ -1224,6 +1279,7 @@ const fishMat = new ShaderMaterial({
   uniforms: {
     uWater: { value: water }, uFog: { value: TUNE.fogNear },
     uFogBig: { value: TUNE.fogBig }, uTime: { value: 0 },
+    uGlow: { value: TUNE.glow }, uDark: { value: DEPTH * TUNE.darkAt },
   },
   side: DoubleSide,
 });
@@ -2145,7 +2201,7 @@ function greetKelp() {
   introSeen = true;
   if (embedded) {
     clearInput();
-    chat("oh! hello. lovely day for a swim. i'll keep an eye on the dock.");
+    chat(HELLO.at(-1));
   } else openIntro(true);
 }
 function dockAction() {
@@ -2676,15 +2732,21 @@ function say(msg) { elPlaceS.textContent = msg; sayUntil = performance.now() + 2
 const elIntro = $("#intro"), elTalkT = $("#talk-t"), elMore = $("#talk-more"),
   elChoice = $("#talk-choice"), elMute = $("#talk-mute");
 
-const LINES = [
+/* His script is one script. A seasonal line is an ordinary entry tagged with
+   its season (and `eve` for the 31st), and `said` keeps the ones for today. */
+const said = list => list.filter(l => inSeason(l) && (!l.eve || eve)).map(l => l.say || l);
+const LINES = said([
   "oh! hello. i didn't hear you come along the dock.",
   "below us, your drive becomes an ocean.",
   "every file down there is a fish, and how deep it swims is how much it weighs.",
   "folders are places in the water. the same file is always the same fish.",
   "nothing you open leaves this machine. i only read the water, i never carry it.",
+  { season: HALLOWEEN, say: "it's october, mind. the light gives out sooner down there this time of year." },
+  { season: HALLOWEEN, eve: true,
+    say: "and it's the eve. if something big goes by out in the fog, it isn't one of yours." },
   "so then. whose water are we swimming in today?",
-];
-const TIPS = [
+]);
+const TIPS = said([
   "still here. still wet.",
   "the deep ones are the heavy ones. mind the whale.",
   "net whatever you like. you can always let it all go again.",
@@ -2694,7 +2756,17 @@ const TIPS = [
   "the pale ones are the ones you haven't touched in years.",
   "if you want the big stuff, just keep going down.",
   "if you get lost, press f and come back up to me.",
-];
+  { season: HALLOWEEN, say: "those lights in the deep are only eyes. heavy files, keeping watch." },
+  { season: HALLOWEEN, say: "dark comes early in october. the files don't mind. i mind a little." },
+  { season: HALLOWEEN,
+    say: "if something passes out in the murk and your net can't find it, it wasn't a file. leave it be." },
+  { season: HALLOWEEN, eve: true, say: "it's the eve. i'll keep the lamp lit till you're back up." },
+]);
+/* the shell's ambient pier gets one line, so the season's one wins */
+const HELLO = said([
+  "oh! hello. lovely day for a swim. i'll keep an eye on the dock.",
+  { season: HALLOWEEN, say: "oh! hello. cold water this time of year. i'll keep the lamp lit on the dock." },
+]);
 
 let talkMode = null;                   // "intro" while he blocks, "chat" while he chats
 let line = "", cursor = 0, shown = -1, lineDone = true, voice = null, charge = 0;
@@ -2882,6 +2954,105 @@ function updateCard() {
   const inNet = net.has(aimed);
   elCardA.textContent = inNet ? "in the net · click to let it go" : "click to net it";
   $("#card").classList.toggle("netted", inNet);
+}
+
+/* ============================================================ the fog
+   October, and not files. Now and then something enormous passes at the edge
+   of what the murk lets you see: a cachalot's body or an oarfish's, straight
+   out of the archetype kit, scaled past anything on any drive and drawn as a
+   shadow in the water rather than as an animal.
+
+   It lives in the water scene with the haze, not in the fish scene with the
+   files, so nothing that reads a file can find it -- it is never in the near
+   set, never under the crosshair, never in the net and never counted. And it
+   keeps to the far, the slow and the rare. The pier's big animals once had to
+   be thinned for reading as broken geometry, and a monster you can swim up to
+   and clip through is a rendering bug, not dread: this one crosses your view
+   between lurkNear and lurkFar, dissolves rather than lets you close on it,
+   and never surfaces at all for anyone who has asked for less motion. */
+const LURK_FORMS = ["cachalot", "oarfish"].map(k => ARCH.findIndex(a => a.key === k));
+const LURK_VS = `
+uniform float uTime;
+varying float vY; varying vec3 vN, vV;
+void main(){
+  vec3 p = position;
+  float beat = uTime * 0.45;${TAIL_BEAT}
+  vY = position.y;
+  vN = normalMatrix * normal;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vV = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+/* the water with the light taken out of it, a little more along the belly.
+   Opaque and drawn before anything transparent, so it is graded against the
+   clear colour it stands in front of -- which three converts to the screen's
+   colour space, so this has to as well, or it is a black cutout rather than
+   a shadow and fades into nothing exactly. */
+const LURK_FS = `
+precision mediump float;
+uniform vec3 uWater; uniform float uShade;
+varying float vY; varying vec3 vN, vV;
+void main(){
+  /* thinner where the body turns away, so the outline is murk, not a cut.
+     Either face gives the same answer, which matters with no depth buffer. */
+  float body = smoothstep(0.0, 0.7, abs(dot(normalize(vN), normalize(vV))));
+  gl_FragColor = vec4(uWater * (1.0 - uShade * body * (0.86 - clamp(vY, -0.4, 0.4) * 0.3)), 1.0);
+  #include <colorspace_fragment>
+}`;
+const lurker = TUNE.lurkEvery > 0 ? new Mesh(ARCH_GEO[LURK_FORMS[0]], new ShaderMaterial({
+  vertexShader: LURK_VS, fragmentShader: LURK_FS, side: DoubleSide, depthWrite: false,
+  uniforms: { uWater: { value: water }, uShade: { value: 0 }, uTime: { value: 0 } },
+})) : null;
+if (lurker) {
+  lurker.name = "lurker";
+  lurker.visible = false;
+  lurker.frustumCulled = false;                // the tail beat outruns the bounds
+  scene.add(lurker);
+}
+/* the one abroad; and when it last went quiet, and for how many lurkEverys.
+   Kept as a fraction rather than a time, so lurkEvery tunes live. */
+let lurk = null, calm = 0, wait = 0.5 + Math.random();
+function retire(now) {
+  lurk = null; calm = now; wait = 0.5 + Math.random();
+  lurker.visible = false;
+}
+
+/* off to one side of where you are looking, below you, and crossing your
+   view rather than coming down it */
+function rise(now) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const b = cam.yaw + side * (0.3 + Math.random() * 0.45);
+  const d = lerp(TUNE.lurkNear, TUNE.lurkFar, Math.random());
+  const from = new Vector3(cam.pos.x - Math.sin(b) * d,
+    clamp(cam.pos.y - 25 - Math.random() * 70, -DEPTH - 40, -70),
+    cam.pos.z - Math.cos(b) * d);
+  const vel = new Vector3(Math.cos(b), 0, -Math.sin(b)).multiplyScalar(side * (5 + Math.random() * 3));
+  lurker.geometry = ARCH_GEO[LURK_FORMS[(Math.random() * LURK_FORMS.length) | 0]];
+  lurker.rotation.set(0, Math.atan2(vel.z, -vel.x), 0);   // the nose is -x
+  lurker.scale.setScalar(44 + Math.random() * 14);
+  lurk = { from, vel, born: now, life: 48 + Math.random() * 16 };
+}
+function stepLurker(now) {
+  if (!lurker) return;
+  if (phase !== "ocean" || !world || embedded || reducedMotion) {
+    if (lurk) retire(now);
+    lurker.visible = false;
+    return;
+  }
+  if (!lurk) {
+    if (now - calm < TUNE.lurkEvery * wait) return;
+    rise(now);
+  }
+  const age = now - lurk.born;
+  lurker.position.copy(lurk.from).addScaledVector(lurk.vel, age);
+  const d = lurker.position.distanceTo(camera.position);
+  if (age > lurk.life || d < TUNE.lurkNear * 0.7) { retire(now); return; }   // gone, or you went after it
+  /* in slowly, out slowly, and thinner the nearer you get to it */
+  const shade = smooth(0, 10, age) * (1 - smooth(lurk.life - 12, lurk.life, age)) *
+    smooth(TUNE.lurkNear * 0.7, TUNE.lurkNear, d) * (1 - smooth(TUNE.lurkFar, TUNE.lurkFar * 1.5, d));
+  lurker.visible = shade > 0.002;
+  lurker.material.uniforms.uShade.value = shade * TUNE.lurkShade;
+  lurker.material.uniforms.uTime.value = now;
 }
 
 /* ============================================================ loop */
@@ -3100,6 +3271,8 @@ function frame(nowMs) {
   fishMat.uniforms.uFog.value = fog;
   fishMat.uniforms.uFogBig.value = TUNE.fogBig;
   fishMat.uniforms.uTime.value = lifeTime;
+  fishMat.uniforms.uGlow.value = TUNE.glow;
+  fishMat.uniforms.uDark.value = DEPTH * TUNE.darkAt;
   if (vegetation) {
     vegetation.visible = phase === "ocean" && underwater;
     vegetation.material.uniforms.uTime.value = lifeTime;
@@ -3127,6 +3300,7 @@ function frame(nowMs) {
     }
     a.needsUpdate = true;
   }
+  stepLurker(lifeTime);
 
   /* --- the dithered actors ---------------------------------------------- */
   if (guide.root.visible || player.root.visible) {
@@ -3395,6 +3569,7 @@ if (!embedded) window.ocean = {
   TUNE, cam, camera, player, updateChaseCamera, get world() { return world; },
   get phase() { return phase; }, buildWorld, buildDemo, beginJump,
   ARCH, net, syncNet, pick, guide, openIntro, advance, get line() { return line; },
+  SEASONAL, get lurker() { return lurker; }, lurk: () => lurker && rise(lifeTime),
 };
 
 if (AUTO_DEMO) buildWorld(buildDemo(), "demo drive");
