@@ -8,6 +8,7 @@
     "test:sky": "RUN_WEBGL_TESTS=1 node test/sky-render.mjs",
     "soundtrack": "python3 soundtrack/render.py",
     "soundtrack:check": "python3 soundtrack/render.py --check",
+    "soundtrack:render": "node soundtrack/render-tracks.mjs",
     "soundtrack:suite": "python3 soundtrack/ac_suite.py",
     "soundtrack:catalog": "python3 soundtrack/kk_catalog.py",
     "soundtrack:studio": "open soundtrack/soundfont_studio.html",

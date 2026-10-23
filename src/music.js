@@ -5,8 +5,25 @@
 import Soundfont from "soundfont-player";
 import { getUnderwaterInput } from "./underwater-audio.mjs";
 import { SOUNDFONT_BANK, readMusicVolume, writeMusicVolume } from "./music-settings.mjs";
+import { HALLOWEEN, inSeason, season } from "./season.js";
 
-export const TRACKS = [
+const layered = (bars, layer) => bars.map(bar => ({ ...bar, layer }));
+
+/* The 32-bar form spelled from an 8-bar theme and an 8-bar bridge: bass alone,
+   then chords, the theme in full, the bridge in full, and the theme again
+   stripped back to bass and lead. */
+const sectionalForm = (theme, bridge) => [
+  ...layered(theme.slice(0, 4), "bass"),
+  ...layered(theme.slice(4), "chords"),
+  ...layered(theme, "full"),
+  ...layered(bridge, "full"),
+  ...layered(theme, "solo"),
+];
+
+/* Every arrangement, including seasonal ones (tagged `season`). The engine only
+   ever sees TRACKS below, so out of season a tagged track is not on the clock,
+   the radio or the score. */
+export const ALL_TRACKS = [
   {
     slug: "day",
     title: "Day",
@@ -284,8 +301,233 @@ export const TRACKS = [
       { bar: 7, b: 0.0, note: "Bb4", dur: 1.8, vel: 0.9 },
       { bar: 8, b: 0.0, note: "G4", dur: 2.5, vel: 0.8 }
     ]
+  },
+
+  // October only: a tiptoeing D-minor shuffle for dusk. `walk` is the bass line
+  // after the downbeat, one note a beat, each leaning chromatically into the next root.
+  {
+    slug: "halloween_dusk",
+    title: "Pumpkin Pier",
+    season: HALLOWEEN,
+    hours: "17:00-20:00",
+    bpm: 84,
+    swing: 0.64,
+    meter: 4,
+    defaults: { bass: "bassoon", chords: "pizzicato_strings", lead: "celesta" },
+    mix: { bass: 1.3, chords: 1.6 },
+    chords: sectionalForm([
+      { bass: "D2", walk: ["F2", "A2", "Ab2"], notes: ["D4", "F4", "A4", "C#5"] },
+      { bass: "G2", walk: ["Bb2", "F2", "E2"], notes: ["G4", "Bb4", "D5", "E5"] },
+      { bass: "Eb2", walk: ["F2", "G2", "Bb2"], notes: ["Eb4", "G4", "A4", "D5"] },
+      { bass: "A2", walk: ["G2", "F2", "Eb2"], notes: ["C#4", "G4", "Bb4", "E5"] },
+      { bass: "D2", walk: ["F2", "A2", "B2"], notes: ["D4", "F4", "A4", "C#5"] },
+      { bass: "Bb2", walk: ["Ab2", "G2", "F2"], notes: ["D4", "F4", "Ab4", "C5"] },
+      { bass: "E2", walk: ["G2", "Bb2", "Ab2"], notes: ["D4", "G4", "Bb4", "E5"] },
+      { bass: "A2", walk: ["G2", "E2", "Eb2"], notes: ["C#4", "G4", "Bb4", "E5"] }
+    ], [
+      { bass: "G2", walk: ["D2", "F#2", "G2"], notes: ["G4", "Bb4", "D5", "F#5"] },
+      { bass: "G#2", walk: ["B2", "D3", "Bb2"], notes: ["G#4", "B4", "D5", "F5"] },
+      { bass: "A2", walk: ["D3", "C3", "B2"], notes: ["F4", "A4", "D5", "F5"] },
+      { bass: "Bb2", walk: ["D3", "Ab2", "F2"], notes: ["D4", "Ab4", "C5", "E5"] },
+      { bass: "E2", walk: ["F2", "G2", "Bb2"], notes: ["D4", "G4", "Bb4", "E5"] },
+      { bass: "A2", walk: ["G2", "F2", "Eb2"], notes: ["C#4", "G4", "Bb4", "E5"] },
+      { bass: "D2", walk: ["F2", "A2", "E2"], notes: ["D4", "F4", "A4", "C#5"] },
+      { bass: "Eb2", walk: ["G2", "F2", "E2"], notes: ["Db4", "G4", "Bb4", "Eb5"] }
+    ]),
+    melody: [
+      // Theme (bars 8-15): a tiptoe up to the major seventh, then a diminished climb
+      { bar: 8, b: 0.0, note: "A4", dur: 0.4, vel: 0.7 },
+      { bar: 8, b: 0.5, note: "D5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 8, b: 1.0, note: "F5", dur: 0.4, vel: 0.75 },
+      { bar: 8, b: 1.5, note: "E5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 8, b: 2.0, note: "C#5", dur: 1.2, vel: 0.85 },
+      { bar: 8, b: 3.5, note: "D5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 9, b: 0.0, note: "E5", dur: 1.5, vel: 0.85 },
+      { bar: 9, b: 2.0, note: "D5", dur: 0.4, vel: 0.7 },
+      { bar: 9, b: 2.5, note: "Bb4", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 9, b: 3.0, note: "G4", dur: 0.8, vel: 0.75 },
+      { bar: 10, b: 0.0, note: "A4", dur: 0.5, vel: 0.8 },
+      { bar: 10, b: 0.5, note: "Bb4", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 10, b: 1.0, note: "D5", dur: 1.0, vel: 0.75 },
+      { bar: 10, b: 2.5, note: "G5", dur: 0.5, vel: 0.7, isSwung: true },
+      { bar: 10, b: 3.0, note: "A5", dur: 0.8, vel: 0.85 },
+      { bar: 11, b: 0.0, note: "Bb5", dur: 1.2, vel: 0.9 },
+      { bar: 11, b: 1.5, note: "A5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 11, b: 2.0, note: "G5", dur: 0.4, vel: 0.7 },
+      { bar: 11, b: 2.5, note: "F5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 11, b: 3.0, note: "E5", dur: 0.4, vel: 0.7 },
+      { bar: 11, b: 3.5, note: "C#5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 12, b: 0.0, note: "A4", dur: 0.4, vel: 0.7 },
+      { bar: 12, b: 0.5, note: "D5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 12, b: 1.0, note: "F5", dur: 0.4, vel: 0.75 },
+      { bar: 12, b: 1.5, note: "A5", dur: 0.4, vel: 0.7, isSwung: true },
+      { bar: 12, b: 2.0, note: "C#6", dur: 1.5, vel: 0.9 },
+      { bar: 13, b: 0.0, note: "C6", dur: 0.8, vel: 0.85 },
+      { bar: 13, b: 1.0, note: "Ab5", dur: 0.4, vel: 0.7 },
+      { bar: 13, b: 1.5, note: "F5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 13, b: 2.0, note: "D5", dur: 1.5, vel: 0.8 },
+      { bar: 14, b: 0.0, note: "G5", dur: 0.5, vel: 0.8 },
+      { bar: 14, b: 0.5, note: "F5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 14, b: 1.0, note: "E5", dur: 0.4, vel: 0.7 },
+      { bar: 14, b: 1.5, note: "D5", dur: 0.4, vel: 0.65, isSwung: true },
+      { bar: 14, b: 2.0, note: "Bb4", dur: 1.2, vel: 0.8 },
+      { bar: 15, b: 0.0, note: "C#5", dur: 0.9, vel: 0.75 },
+      { bar: 15, b: 1.0, note: "E5", dur: 0.9, vel: 0.75 },
+      { bar: 15, b: 2.0, note: "G5", dur: 0.9, vel: 0.8 },
+      { bar: 15, b: 3.0, note: "Bb5", dur: 0.8, vel: 0.85 },
+
+      // Bridge (bars 16-23): over a bass creeping up G-G#-A-Bb
+      { bar: 16, b: 0.0, note: "F#5", dur: 1.5, vel: 0.85 },
+      { bar: 16, b: 2.0, note: "G5", dur: 0.5, vel: 0.7 },
+      { bar: 16, b: 3.0, note: "D5", dur: 0.8, vel: 0.75 },
+      { bar: 17, b: 0.0, note: "F5", dur: 0.9, vel: 0.8 },
+      { bar: 17, b: 1.0, note: "D5", dur: 0.5, vel: 0.7 },
+      { bar: 17, b: 2.0, note: "B4", dur: 0.5, vel: 0.7 },
+      { bar: 17, b: 3.0, note: "G#4", dur: 0.8, vel: 0.75 },
+      { bar: 18, b: 0.0, note: "A4", dur: 0.5, vel: 0.7 },
+      { bar: 18, b: 1.0, note: "D5", dur: 0.5, vel: 0.7 },
+      { bar: 18, b: 2.0, note: "F5", dur: 0.5, vel: 0.75 },
+      { bar: 18, b: 3.0, note: "A5", dur: 0.8, vel: 0.8 },
+      { bar: 19, b: 0.0, note: "Ab5", dur: 0.9, vel: 0.85 },
+      { bar: 19, b: 1.0, note: "E5", dur: 0.9, vel: 0.8 },
+      { bar: 19, b: 2.0, note: "D5", dur: 0.5, vel: 0.7 },
+      { bar: 19, b: 3.0, note: "C5", dur: 0.8, vel: 0.75 },
+      { bar: 20, b: 0.0, note: "Bb4", dur: 1.5, vel: 0.8 },
+      { bar: 20, b: 2.0, note: "D5", dur: 0.5, vel: 0.7 },
+      { bar: 20, b: 3.0, note: "G5", dur: 0.8, vel: 0.8 },
+      { bar: 21, b: 0.0, note: "A5", dur: 0.4, vel: 0.75 },
+      { bar: 21, b: 0.5, note: "Bb5", dur: 0.4, vel: 0.7, isSwung: true },
+      { bar: 21, b: 1.0, note: "A5", dur: 0.4, vel: 0.75 },
+      { bar: 21, b: 1.5, note: "Bb5", dur: 0.4, vel: 0.7, isSwung: true },
+      { bar: 21, b: 2.0, note: "G5", dur: 0.9, vel: 0.8 },
+      { bar: 21, b: 3.0, note: "A5", dur: 0.8, vel: 0.8 },
+      { bar: 22, b: 0.0, note: "C#6", dur: 0.9, vel: 0.85 },
+      { bar: 22, b: 1.0, note: "D6", dur: 1.5, vel: 0.9 },
+      { bar: 22, b: 3.0, note: "A5", dur: 0.5, vel: 0.7 },
+      { bar: 23, b: 0.0, note: "G5", dur: 0.5, vel: 0.75 },
+      { bar: 23, b: 1.0, note: "Db6", dur: 0.9, vel: 0.85 },
+      { bar: 23, b: 2.0, note: "Bb5", dur: 0.5, vel: 0.75 },
+      { bar: 23, b: 3.0, note: "G5", dur: 0.4, vel: 0.7 },
+      { bar: 23, b: 3.5, note: "Eb5", dur: 0.5, vel: 0.65, isSwung: true },
+
+      // Bass and celesta alone (bars 24-31)
+      { bar: 24, b: 0.0, note: "D5", dur: 1.0, vel: 0.7 },
+      { bar: 24, b: 2.0, note: "C#5", dur: 1.5, vel: 0.75 },
+      { bar: 26, b: 0.0, note: "A4", dur: 1.5, vel: 0.7 },
+      { bar: 26, b: 2.0, note: "Bb4", dur: 0.5, vel: 0.65 },
+      { bar: 26, b: 3.0, note: "A4", dur: 0.8, vel: 0.65 },
+      { bar: 27, b: 0.0, note: "C#5", dur: 2.0, vel: 0.75 },
+      { bar: 28, b: 0.0, note: "F5", dur: 1.0, vel: 0.7 },
+      { bar: 28, b: 2.0, note: "E5", dur: 1.5, vel: 0.7 },
+      { bar: 29, b: 0.0, note: "D5", dur: 2.0, vel: 0.7 },
+      { bar: 30, b: 0.0, note: "Bb4", dur: 1.0, vel: 0.65 },
+      { bar: 30, b: 2.0, note: "G4", dur: 1.0, vel: 0.65 },
+      { bar: 31, b: 0.0, note: "A4", dur: 2.5, vel: 0.7 }
+    ]
+  },
+
+  // October only: a slow A-minor parlour lament for the night. Organ comps
+  // on the off-beats, a tuba walks under a lament bass, and the whistle's pure
+  // sine with its natural waver stands in for a theremin.
+  {
+    slug: "halloween_night",
+    title: "Ghost Tide",
+    season: HALLOWEEN,
+    hours: "20:00-00:00",
+    bpm: 64,
+    swing: 0.58,
+    meter: 4,
+    defaults: { bass: "tuba", chords: "reed_organ", lead: "whistle" },
+    mix: { bass: 0.7, lead: 0.85 },
+    chords: sectionalForm([
+      { bass: "A1", notes: ["E4", "A4", "C5", "E5"] },
+      { bass: "G#1", notes: ["E4", "A4", "B4", "C5"] },
+      { bass: "G1", notes: ["E4", "G4", "A4", "C5"] },
+      { bass: "F#1", notes: ["E4", "A4", "C5", "D5"] },
+      { bass: "F1", walk: ["A1", "C2", "Bb1"], notes: ["E4", "A4", "B4", "C5"] },
+      { bass: "B1", walk: ["D2", "F2", "F1"], notes: ["D4", "F4", "A4", "B4"] },
+      { bass: "E1", walk: ["G#1", "D2", "B1"], notes: ["D4", "G#4", "B4", "F5"] },
+      { bass: "Bb1", walk: ["D2", "F1", "Ab1"], notes: ["D4", "Ab4", "C5", "E5"] }
+    ], [
+      { bass: "D2", notes: ["F4", "A4", "B4", "D5"] },
+      { bass: "D#2", notes: ["F#4", "A4", "C5", "D#5"] },
+      { bass: "E2", notes: ["E4", "A4", "C5", "E5"] },
+      { bass: "F2", notes: ["Eb4", "A4", "B4", "F5"] },
+      { bass: "B1", walk: ["D2", "F2", "F1"], notes: ["D4", "F4", "A4", "B4"] },
+      { bass: "E1", walk: ["G#1", "D2", "B1"], notes: ["D4", "G#4", "B4", "F5"] },
+      { bass: "Bb1", walk: ["D2", "Ab1", "F1"], notes: ["D4", "Ab4", "C5", "E5"] },
+      { bass: "E1", walk: ["G#1", "B1", "Bb1"], notes: ["D4", "G#4", "B4", "F5"] }
+    ]),
+    melody: [
+      // Theme (bars 8-15)
+      { bar: 8, b: 0.0, note: "E5", dur: 1.0, vel: 0.75 },
+      { bar: 8, b: 1.0, note: "A5", dur: 2.5, vel: 0.85 },
+      { bar: 9, b: 0.0, note: "G#5", dur: 1.5, vel: 0.8 },
+      { bar: 9, b: 2.0, note: "E5", dur: 1.5, vel: 0.75 },
+      { bar: 10, b: 0.0, note: "G5", dur: 1.0, vel: 0.75 },
+      { bar: 10, b: 1.0, note: "C6", dur: 2.0, vel: 0.85 },
+      { bar: 10, b: 3.0, note: "B5", dur: 0.8, vel: 0.75 },
+      { bar: 11, b: 0.0, note: "A5", dur: 2.5, vel: 0.8 },
+      { bar: 11, b: 3.0, note: "F#5", dur: 0.8, vel: 0.7 },
+      { bar: 12, b: 0.0, note: "E5", dur: 1.0, vel: 0.75 },
+      { bar: 12, b: 1.0, note: "B5", dur: 2.5, vel: 0.9 },
+      { bar: 13, b: 0.0, note: "A5", dur: 1.0, vel: 0.8 },
+      { bar: 13, b: 1.0, note: "F5", dur: 1.5, vel: 0.75 },
+      { bar: 13, b: 2.5, note: "E5", dur: 0.5, vel: 0.65, isSwung: true },
+      { bar: 13, b: 3.0, note: "F5", dur: 0.9, vel: 0.75 },
+      { bar: 14, b: 0.0, note: "G#5", dur: 0.9, vel: 0.8 },
+      { bar: 14, b: 1.0, note: "F5", dur: 0.9, vel: 0.75 },
+      { bar: 14, b: 2.0, note: "D5", dur: 0.9, vel: 0.75 },
+      { bar: 14, b: 3.0, note: "B4", dur: 0.9, vel: 0.7 },
+      { bar: 15, b: 0.0, note: "E5", dur: 2.0, vel: 0.85 },
+      { bar: 15, b: 2.0, note: "D5", dur: 1.0, vel: 0.75 },
+      { bar: 15, b: 3.0, note: "C5", dur: 0.8, vel: 0.7 },
+
+      // Bridge (bars 16-23): the bass climbs D-D#-E-F, then the tritone shuttle E7-Bb7-E7
+      { bar: 16, b: 0.0, note: "A4", dur: 0.9, vel: 0.7 },
+      { bar: 16, b: 1.0, note: "D5", dur: 0.9, vel: 0.75 },
+      { bar: 16, b: 2.0, note: "B5", dur: 2.0, vel: 0.85 },
+      { bar: 17, b: 0.0, note: "C6", dur: 2.0, vel: 0.85 },
+      { bar: 17, b: 2.0, note: "A5", dur: 1.0, vel: 0.75 },
+      { bar: 17, b: 3.0, note: "F#5", dur: 0.8, vel: 0.7 },
+      { bar: 18, b: 0.0, note: "E5", dur: 3.0, vel: 0.8 },
+      { bar: 19, b: 0.0, note: "Eb5", dur: 1.0, vel: 0.75 },
+      { bar: 19, b: 1.0, note: "A5", dur: 1.0, vel: 0.8 },
+      { bar: 19, b: 2.0, note: "B5", dur: 1.8, vel: 0.85 },
+      { bar: 20, b: 0.0, note: "A5", dur: 1.0, vel: 0.8 },
+      { bar: 20, b: 1.0, note: "F5", dur: 1.0, vel: 0.75 },
+      { bar: 20, b: 2.0, note: "D5", dur: 1.8, vel: 0.75 },
+      { bar: 21, b: 0.0, note: "F5", dur: 1.0, vel: 0.75 },
+      { bar: 21, b: 1.0, note: "E5", dur: 0.5, vel: 0.65 },
+      { bar: 21, b: 1.5, note: "F5", dur: 0.5, vel: 0.7, isSwung: true },
+      { bar: 21, b: 2.0, note: "G#5", dur: 1.8, vel: 0.85 },
+      { bar: 22, b: 0.0, note: "Ab5", dur: 1.5, vel: 0.85 },
+      { bar: 22, b: 2.0, note: "E5", dur: 1.5, vel: 0.8 },
+      { bar: 23, b: 0.0, note: "F5", dur: 0.9, vel: 0.75 },
+      { bar: 23, b: 1.0, note: "D5", dur: 0.9, vel: 0.75 },
+      { bar: 23, b: 2.0, note: "B4", dur: 0.9, vel: 0.7 },
+      { bar: 23, b: 3.0, note: "G#4", dur: 0.8, vel: 0.7 },
+
+      // Tuba and whistle alone (bars 24-31)
+      { bar: 24, b: 0.0, note: "C5", dur: 2.0, vel: 0.7 },
+      { bar: 24, b: 2.0, note: "E5", dur: 1.5, vel: 0.7 },
+      { bar: 25, b: 0.0, note: "B4", dur: 3.0, vel: 0.7 },
+      { bar: 26, b: 1.0, note: "C5", dur: 1.0, vel: 0.65 },
+      { bar: 26, b: 2.0, note: "E5", dur: 1.5, vel: 0.7 },
+      { bar: 27, b: 0.0, note: "D5", dur: 3.0, vel: 0.7 },
+      { bar: 28, b: 0.0, note: "E5", dur: 1.0, vel: 0.7 },
+      { bar: 28, b: 1.0, note: "B4", dur: 2.5, vel: 0.7 },
+      { bar: 29, b: 0.0, note: "D5", dur: 1.0, vel: 0.65 },
+      { bar: 29, b: 1.0, note: "F5", dur: 2.0, vel: 0.7 },
+      { bar: 30, b: 0.0, note: "E5", dur: 1.5, vel: 0.7 },
+      { bar: 30, b: 2.0, note: "G#4", dur: 1.5, vel: 0.65 },
+      { bar: 31, b: 0.0, note: "D5", dur: 1.5, vel: 0.65 },
+      { bar: 31, b: 2.0, note: "Ab4", dur: 1.8, vel: 0.65 }
+    ]
   }
 ];
+
+export const TRACKS = ALL_TRACKS.filter(track => inSeason(track));
 
 let AC = null, BUS = null, MASTER_FADE = null, DUCK_GAIN = null, ENV_INPUT = null;
 let musicInitialized = false;
@@ -341,9 +583,12 @@ export function compileTimeline(track) {
     const c = track.chords[bar];
 
     // The arrangement breathes: bass anchors the intro/outro, then drops out briefly.
+    // A bar with a `walk` walks it a beat at a time instead of the root-and-octave.
     if (c.layer !== "lead") {
-      events.push({ channel: "bass", beat: barStart + 0.0, note: c.bass, durBeats: 1.4, gain: c.layer === "bass" || c.layer === "outro" ? 0.72 : 1.1 });
-      if (beatsPerBar === 4 && c.layer !== "bass") {
+      events.push({ channel: "bass", beat: barStart + 0.0, note: c.bass, durBeats: c.walk ? 0.9 : 1.4, gain: c.layer === "bass" || c.layer === "outro" ? 0.72 : 1.1 });
+      if (c.walk) {
+        c.walk.forEach((note, i) => events.push({ channel: "bass", beat: barStart + 1 + i, note, durBeats: 0.9, gain: 0.8 }));
+      } else if (beatsPerBar === 4 && c.layer !== "bass") {
         const bassOct2 = c.bass.replace(/\d/, d => parseInt(d) + 1);
         events.push({ channel: "bass", beat: barStart + 2.0, note: bassOct2, durBeats: 1.2, gain: 0.8 });
       }
@@ -377,11 +622,13 @@ export function compileTimeline(track) {
     });
   });
 
+  // Samples differ in level between instruments; `mix` trims a channel to sit with the rest.
+  if (track.mix) events.forEach(e => { e.gain *= track.mix[e.channel] ?? 1; });
   events.sort((a, b) => a.beat - b.beat);
   return events;
 }
 
-function calculateSwungBeatTime(beatFloat, track) {
+export function calculateSwungBeatTime(beatFloat, track) {
   const beatsPerBar = track.meter;
   const bar = Math.floor(beatFloat / beatsPerBar);
   const beatInBar = beatFloat - bar * beatsPerBar;
@@ -489,7 +736,11 @@ export function getMusicTrack() {
   return TRACKS[currentTrackIndex];
 }
 
+/* The first slot covering an hour wins, so seasonal slots sit on top and take
+   their hours over only while in season. */
 export const MUSIC_TIME_SLOTS = [
+  { from: 17, to: 20, slug: "halloween_dusk", season: HALLOWEEN },
+  { from: 20, to: 24, slug: "halloween_night", season: HALLOWEEN },
   { from: 0, to: 5, slug: "late_night" },
   { from: 5, to: 8, slug: "dawn" },
   { from: 8, to: 11, slug: "morning" },
@@ -498,10 +749,14 @@ export const MUSIC_TIME_SLOTS = [
   { from: 20, to: 24, slug: "night" },
 ];
 
-export function getTrackIndexForHour(hour) {
+export function slugForHour(hour, s = season) {
   const h = ((Number(hour) % 24) + 24) % 24;
-  const slot = MUSIC_TIME_SLOTS.find(t => h >= t.from && h < t.to);
-  return TRACKS.findIndex(t => t.slug === slot.slug);
+  return MUSIC_TIME_SLOTS.find(t => inSeason(t, s) && h >= t.from && h < t.to).slug;
+}
+
+export function getTrackIndexForHour(hour) {
+  const slug = slugForHour(hour);
+  return TRACKS.findIndex(t => t.slug === slug);
 }
 
 export function syncMusicToTime(date, force = false) {
