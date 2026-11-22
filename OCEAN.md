@@ -89,7 +89,7 @@ Physical size carries no meaning; only the ratios do. `lateral: 760` and
 ### Age did not stop mattering. It stopped being a place.
 
 It became a condition instead, which is a better fit for a secondary variable
-anyway: a file you touched this morning keeps its family colour and swims like
+anyway: a file you touched this morning keeps its colour and swims like
 it means it, and one you have not opened in four years is bleached and slow.
 No scale to consult, no axis spent, and a folder you have abandoned greys out
 *as a whole* — which was the genuinely good part of the old vertical axis, and
@@ -160,18 +160,62 @@ they still drive the bleaching, which is now where arrival history shows up: a
 
 ---
 
-## Hue is file type, chroma is how recently you touched it
+## Hue is descent, chroma is how recently you touched it
 
 The only channel you can read across the entire ocean at any distance, so it
-gets the strongest signal. Six families, muted — a reef of pure `#00FF00` is
-unreadable at density. The haze tier uses a punchier copy of each colour
-(`hazeColor`) because additive blending eats saturation.
+gets the strongest signal. It used to be file type: six families, and a legend.
+That reads well on a whole home folder and fails on the folder people actually
+open, because a folder of code is one green from end to end and no fish in it
+can say which project it came from.
 
-Splitting hue from chroma is what lets one channel carry two things without
-either one costing the other: the family is still readable from four hundred
-metres, and how alive the colour is tells you whether anyone has been here
-lately. Note this is a *choice against* colour-by-rarity or colour-by-folder.
-Folder is already encoded by position, and rarity is noise.
+So hue is where a file sits in the tree (`src/lineage.mjs`). The hard part is
+that a filesystem's levels do not mean the same thing twice: `~/code` against
+`~/music` is a chasm, `src/main/java/com/acme` is five levels of nothing. Rank
+therefore cannot be depth. It is where the files actually part company:
+
+1. **A hallway splits nothing.** One folder inside, no files: skipped, exactly
+   as places skip it.
+2. **A slight folder is furniture.** Under 8 files, or under 3% of its parent's
+   arc, and its files take the parent's colours.
+3. **Weight is damped**, `count^0.4`. Places are packed by area and so are
+   counted raw, which lets one `node_modules` make furniture of the `src`
+   beside it. On the damped scale sixty files of your own stand up next to
+   sixty thousand of somebody else's. That is why colour cuts the tree more
+   finely than position does, and why it has its own cut.
+
+The wheel is then dealt down that tree from whatever was opened. The first real
+split shares out all 360 degrees, each branch shares out its own arc among its
+branches, and at the bottom a folder's loose files share theirs out by kind.
+45% of every arc is left as clear water, and neighbours alternate lighter and
+darker, so a branch is a region and not a point on a gradient. What that buys:
+
+- **Colour distance is tree distance.** Two files in one project are shades of
+  each other, two projects are different colours, and nothing outside a branch
+  is ever inside its arc. A fish's own wander is clamped to its arc for the
+  same reason.
+- **The wheel is always fully spent on what you opened.** Open home and code is
+  one arc of it. Open code and every project gets its own. The same file is a
+  different colour in each, on purpose: rank is relative to where you stand.
+- **A flat folder falls through to kind** without anything deciding that, since
+  kind is just the last split.
+
+The shades are level in OKLCH rather than HSL. HSL lies about distance (thirty
+degrees is two greens, or all the way from orange to yellow), and twenty
+projects only stay twenty colours if equal steps look equal. Lightness and
+chroma sit where the old palette sat. The haze tier still uses a punchier copy
+of each colour because additive blending eats saturation.
+
+Splitting hue from chroma is still what lets one channel carry two things: the
+branch is readable from four hundred metres, and how alive the colour is tells
+you whether anyone has been here lately.
+
+What this costs: file type left the strongest channel. It is still in the body
+plan (a family leans on its own form, four to one) and it is the finest split
+of the wheel, but you can no longer read "all the video" across a whole drive.
+`?hue=kind` puts the old palette back so the two can be judged on one folder.
+And colours are not stable across what you open, or across a tree that grows a
+new top-level folder: stable order keeps an unchanged folder the same colours
+on the next visit, nothing more.
 
 ## The creature is a reading of the file
 
@@ -199,8 +243,8 @@ best model in the set retired to a single animal per drive.
 Leviathans stay leviathans at any depth; they just change species, from rorqual
 to cachalot. Family nudges the body plan inside whichever pool a file lands in
 — video as long torpedoes and sharks, images as flat discs and rays, archives
-as armoured blocks — while colour keeps carrying family as the channel you can
-read across the whole reef. A zero-byte file is the Ghost Minnow, half-there.
+as armoured blocks — which, now that colour carries descent, is where file
+type lives. A zero-byte file is the Ghost Minnow, half-there.
 
 The roll inside a pool is the **cohort's**, not the file's: `cohortOf` mixes the
 file's family (its extension) with its weight to the nearest doubling, and the
@@ -237,7 +281,7 @@ tiers are designed to hand off inside the murk so you never catch one.
 
 | tier | distance | what's drawn |
 |---|---|---|
-| **haze** | beyond ~240 | not files at all. Volumetric puffs per folder per depth-bin, coloured by mean file type, brightness by population. You read a nebula. |
+| **haze** | beyond ~240 | not files at all. Volumetric puffs per folder per depth-bin, coloured by the mean of their files, brightness by population. You read a nebula. |
 | **specks** | ~26–900 | one `Points` sprite per file. Too far to be an animal, close enough to be an individual. |
 | **fish** | within 150 | real instanced geometry, flat-shaded with the same hard 4-step lamp as the main app. |
 | **named** | crosshair | one file, with its name, path, size and age. |
@@ -331,7 +375,7 @@ archetype meshes are instanced — `fry, perch, torpedo, flat, eel, puffer,
 shark, ray, grouper, whale, cachalot, angler, gulper, oarfish, ghost` — about
 8,800 vertices for the entire table, and each file's genome drives a
 **non-uniform scale** (stretch, depth, girth) plus a per-instance **colour
-nudge** around its family hue and a **pattern** (bands / spots / stripe). A
+nudge** inside its own arc of the wheel and a **pattern** (bands / spots / stripe). A
 school of thumbnails shimmers with variation instead of being a flat block of
 one green, at no cost. The taxonomy is finite on purpose.
 

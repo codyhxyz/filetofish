@@ -16,6 +16,7 @@ import {
 } from "three";
 import { P as SND, speak, beats, isOn, setOn, audio, sfx } from "./sfx.js";
 import { kinOf, classOf, genusOf, cohortOf } from "./taxonomy.mjs";
+import { colourTree, shadeHSL } from "./lineage.mjs";
 
 export function initOcean(root, options = {}) {
 const embedded = options.embedded === true;
@@ -114,9 +115,13 @@ function fmtBytes(n) {
 const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
 
 /* ============================================================ families
-   Colour is the one channel readable across the whole ocean at any distance,
-   so it carries file type. Muted, because a reef of pure #00FF00 is unreadable
-   at density. */
+   Colour is the one channel readable across the whole ocean at any distance.
+   It used to carry file type, which meant a folder of code was one green from
+   end to end. It carries descent now (lineage.mjs): which branch of the folder
+   you opened a file belongs to, with type as the last and finest split. These
+   six are what that falls through to when a folder has no folders in it, what
+   the net's tally is keyed by, and the whole palette under `?hue=kind`.
+   Muted, because a reef of pure #00FF00 is unreadable at density. */
 const FAMILIES = [
   { key: "image", label: "images", hue: 26, sat: 62, lig: 54 },
   { key: "video", label: "video", hue: 254, sat: 52, lig: 60 },
@@ -132,8 +137,25 @@ for (const F of FAMILIES) {
   /* additive blending eats saturation, so the haze gets a punchier copy */
   hazeColor[F.key] = new Color().setHSL(F.hue / 360, Math.min(1, F.sat / 100 * 1.5), F.lig / 100 * 0.86);
 }
-$("#legend").innerHTML = FAMILIES.map(F =>
-  `<div>${F.label} <i style="background:${famColor[F.key].getStyle()}"></i></div>`).join("");
+const FAM_LABEL = Object.fromEntries(FAMILIES.map(F => [F.key, F.label]));
+/* `?hue=kind` is the old reading, kept as a switch so the two can be judged
+   against each other on the same folder */
+const HUE_BY_KIND = /[?&]hue=kind\b/.test(location.search);
+const legendRow = (label, color) => `<div><span>${label}</span><i style="background:${color.getStyle()}"></i></div>`;
+/* the legend names whatever the wheel was shared out among: the branches of
+   the folder you opened, largest first, then its loose files by kind */
+function drawLegend(top) {
+  let rows;
+  if (HUE_BY_KIND) rows = FAMILIES.map(F => [F.label, famColor[F.key], 0]);
+  else rows = top.map(t => {
+    const c = shadeHSL(t.hue, t.light);
+    return [t.kind ? FAM_LABEL[t.kind] : esc(t.name), new Color().setHSL(c.h, c.s, c.l), t.count];
+  }).sort((a, b) => b[2] - a[2]);
+  const shown = rows.slice(0, 9);
+  $("#legend").classList.toggle("paths", !HUE_BY_KIND);   // a folder keeps its own case
+  $("#legend").innerHTML = shown.map(r => legendRow(r[0], r[1])).join("") +
+    (rows.length > shown.length ? `<div>and ${rows.length - shown.length} more</div>` : "");
+}
 
 /* ============================================================ records */
 function makeRecord(name, path, size, mtime, dir) {
@@ -563,9 +585,13 @@ function layout(places) {
       f.sx = 0.84 + r() * 0.42;
       f.sy = 0.78 + r() * 0.52;
       f.sz = 0.82 + r() * 0.40;
-      const c = famColor[f.fam].clone();
-      c.offsetHSL((r() - 0.5) * 0.055, (r() - 0.5) * 0.20, (r() - 0.5) * 0.16);
-      /* age is bleach. Hue is left alone -- family has to stay readable across
+      /* the individual wanders inside its own arc of the wheel and never out
+         of it, so no other branch is ever this colour */
+      const sh = f.shade;
+      const c = (sh ? sh.color : famColor[f.fam]).clone();
+      c.offsetHSL((r() - 0.5) * (sh ? Math.min(0.055, sh.arc / 360) : 0.055),
+        (r() - 0.5) * 0.20, (r() - 0.5) * 0.16);
+      /* age is bleach. Hue is left alone -- descent has to stay readable across
          the whole ocean -- so what goes is a proportion of the chroma and a
          little of the light, and an untouched folder greys out as one thing.
          Proportional, not a flat subtraction: taking 0.6 off a saturation of
@@ -1969,7 +1995,20 @@ function buildWorld(files, label, prefix = "") {
   AGE_HI = ages.length ? pct(ages, 0.99) : 3650;
   if (AGE_HI - AGE_LO < 0.02) AGE_HI = AGE_LO + 0.02;   // a folder written in one go
 
-  const root = toPlaces(buildTree(files));
+  const tree = buildTree(files);
+  const root = toPlaces(tree);
+  let top = [];
+  if (!HUE_BY_KIND) {
+    const dealt = colourTree(tree, FAMILIES.map(F => F.key));
+    top = dealt.top;
+    for (const sh of dealt.shades) {
+      const c = shadeHSL(sh.hue, sh.light);
+      sh.color = new Color().setHSL(c.h, c.s, c.l);
+      /* additive blending eats saturation, so the haze gets a punchier copy */
+      sh.haze = new Color().setHSL(c.h, Math.min(1, c.s * 1.5), c.l * 0.86);
+    }
+  }
+  drawLegend(top);
   packRadius(root);
   const places = [];
   placeWorld(root, 0, 0, places);
@@ -2040,7 +2079,8 @@ function buildWorld(files, label, prefix = "") {
       e.y += f.y; e.n++;
       /* the nebula bleaches too, so a folder you abandoned reads as grey from
          four hundred metres away -- which is where you actually see it from */
-      const c = hazeColor[f.fam], w = 1 - TUNE.bleach * 0.62 * f.fade, m = 0.36 * f.fade;
+      const c = f.shade ? f.shade.haze : hazeColor[f.fam];
+      const w = 1 - TUNE.bleach * 0.62 * f.fade, m = 0.36 * f.fade;
       e.r += c.r * w + m; e.g += c.g * w + m; e.bl += c.b * w + m;
     }
     for (const e of bins.values()) if (e.n >= 3) allBins.push(e);

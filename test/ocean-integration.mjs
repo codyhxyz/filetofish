@@ -3,6 +3,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import * as THREE from "three";
 import * as taxonomy from "../src/taxonomy.mjs";
+import * as lineage from "../src/lineage.mjs";
 
 // Run the real runtime, geometry and controller in Node; only DOM, audio and
 // GPU calls are stubbed. No browser, WebGL context or folder permission needed.
@@ -43,7 +44,7 @@ class Renderer {
   render(scene) { this.scenes.push(scene); }
   scenes = [];
 }
-const context = vm.createContext({ ...THREE, ...taxonomy, WebGLRenderer: Renderer,
+const context = vm.createContext({ ...THREE, ...taxonomy, ...lineage, WebGLRenderer: Renderer,
   document: doc, window: win, location: { search: "?demo" },
   innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
   performance: { now: () => clock },
