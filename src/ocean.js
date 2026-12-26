@@ -17,6 +17,7 @@ import {
 import { P as SND, speak, beats, isOn, setOn, audio, sfx } from "./sfx.js";
 import { kinOf, classOf, genusOf, cohortOf } from "./taxonomy.mjs";
 import { colourTree, shadeHSL } from "./lineage.mjs";
+import { skipFile, skipFolder } from "./skip.mjs";
 
 export function initOcean(root, options = {}) {
 const embedded = options.embedded === true;
@@ -259,7 +260,9 @@ function buildDemo() {
    Two ways in. The directory picker is Chromium-only but hands back live
    handles, which is the only way the browser can ever delete anything. The
    <input webkitdirectory> fallback works everywhere and is much faster,
-   because the browser does the walk natively -- but it is read-only. */
+   because the browser does the walk natively -- but it is read-only. Both leave
+   out what skip.mjs names, but only below the folder that was picked: opening
+   a hidden folder on purpose still works. */
 const canPick = typeof window.showDirectoryPicker === "function";
 
 async function scanHandle(root, onProgress) {
@@ -275,8 +278,9 @@ async function scanHandle(root, onProgress) {
     } catch (e) { continue; }                    // unreadable directory: skip it
     const fileHandles = [];
     for (const k of kids) {
-      if (k.kind === "directory") stack.push({ h: k, path: path ? path + "/" + k.name : k.name });
-      else fileHandles.push(k);
+      if (k.kind === "directory") {
+        if (!skipFolder(k.name)) stack.push({ h: k, path: path ? path + "/" + k.name : k.name });
+      } else if (!skipFile(k.name)) fileHandles.push(k);
     }
     /* getFile() is the expensive call and there is no metadata-only API, so
        fire them in batches rather than one at a time */
@@ -305,6 +309,7 @@ function scanFileList(list) {
     const rel = f.webkitRelativePath || f.name;
     const parts = rel.split("/");
     const name = parts.pop();
+    if (skipFile(name) || parts.slice(1).some(skipFolder)) continue;   // parts[0] is the picked folder
     const rec = makeRecord(name, parts.join("/"), f.size, f.lastModified, null);
     rec.file = f;                // no handle here, but the file itself can still be read
     files.push(rec);

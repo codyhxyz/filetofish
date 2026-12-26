@@ -16,6 +16,14 @@ walk natively, but is read-only. Either way only name, size and mtime are read
 — never contents. Capped at 250,000 files, past which the layout stops being
 comprehensible anyway.
 
+**What is left out.** Anything whose name starts with a dot, system files
+(`Thumbs.db`, `desktop.ini`, Office `~$` locks), and folders a tool fills by
+itself: `node_modules`, `bower_components`, `site-packages`, `__pycache__`,
+`Pods`, `DerivedData`. The list is `src/skip.mjs`. The folder you pick is never
+tested, only what is under it. The directory picker never opens a skipped
+folder; `<input webkitdirectory>` has already walked it, so there the files are
+only dropped from the list. The demo drive keeps its `node_modules`.
+
 **The net, and deleting.** Aim at a fish and click (or `E`) to net it. The net
 bar totals what you've gathered and can copy the paths, let them go, or delete
 them permanently. Deletion is gathered-then-confirmed rather than
