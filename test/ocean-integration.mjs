@@ -54,7 +54,10 @@ const context = vm.createContext({ ...THREE, ...taxonomy, ...lineage, ...skip, W
   SND: { voice: { step: 0.01 } }, speak: () => ({ stop() {} }), beats: () => 1,
   isOn: () => false, setOn() {}, audio: () => null, sfx() {},
 });
-vm.runInContext(source, context);
+// the glow check below needs the world itself, which embedded mode keeps private
+const exposed = source.replace("world = { files,", "globalThis.probe = { lightPuff, get world() { return world; } };\n  world = { files,");
+assert.notEqual(exposed, source);
+vm.runInContext(exposed, context);
 const ocean = context.initOcean(root, {
   embedded: true, isBlocked: () => blocked, onFrame: data => { frameData = data; },
   onDive: () => asks++, onCatch: f => { caught = f; },
@@ -143,6 +146,25 @@ assert.equal(ocean.loadDemo().kind, "demo");
 const demoWorld = ocean.loadDemo();
 assert.equal(ocean.drive, demoWorld, "the demo drive is built once and kept");
 assert(demoWorld.count > 50000);
+{
+  // A glow with nothing in it is a lie. Every puff sits among the fish that lit it.
+  const { world, lightPuff } = context.probe, { puffs } = world.haze.userData;
+  const at = world.haze.geometry.attributes;
+  assert(puffs.length > 100 && puffs.length === at.amt.count);
+  puffs.forEach((fish, i) => {
+    assert(at.amt.getX(i) > 0 && fish.length >= 3);
+    const reach = at.sz.getX(i) / 4;                 // the bright core, not the faint edge
+    assert(fish.some(f => Math.hypot(f.x - at.position.getX(i), f.y - at.position.getY(i),
+      f.z - at.position.getZ(i)) < reach), `puff ${i} has no fish in its core`);
+  });
+  const lit = at.amt.getX(0);
+  for (const f of puffs[0]) f.dead = true;
+  lightPuff(world.haze, 0);
+  assert.equal(at.amt.getX(0), 0, "deleting the fish puts out their glow");
+  for (const f of puffs[0]) f.dead = false;
+  lightPuff(world.haze, 0);
+  assert.equal(at.amt.getX(0), lit);
+}
 assert.equal(ocean.dive(), true, "the answer is what jumps");
 assert.equal(ocean.phase, "jump", "from the back of the dock");
 assert.equal(ocean.perspective, "third");

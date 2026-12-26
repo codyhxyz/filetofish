@@ -289,7 +289,7 @@ tiers are designed to hand off inside the murk so you never catch one.
 
 | tier | distance | what's drawn |
 |---|---|---|
-| **haze** | beyond ~240 | not files at all. Volumetric puffs per folder per depth-bin, coloured by the mean of their files, brightness by population. You read a nebula. |
+| **haze** | beyond ~240 | not files at all. Volumetric puffs, each made from at least three nearby files of one folder: placed at their mean, coloured by their mean, brightness by population. You read a nebula, and there are always fish in it. |
 | **specks** | ~26–900 | one `Points` sprite per file. Too far to be an animal, close enough to be an individual. |
 | **fish** | within 150 | real instanced geometry, flat-shaded with the same hard 4-step lamp as the main app. |
 | **named** | crosshair | one file, with its name, path, size and age. |

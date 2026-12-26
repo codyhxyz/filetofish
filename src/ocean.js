@@ -1970,6 +1970,28 @@ function disposeWorld() {
   world = null;
 }
 
+const PUFF_MIN = 3;            // fewer fish than this do not glow
+/* light one puff from the fish still alive in it: at the build, and again
+   whenever some of them are deleted */
+function lightPuff(haze, i) {
+  const { puffs, ref } = haze.userData, g = haze.geometry.attributes;
+  const alive = puffs[i].filter(f => !f.dead), n = alive.length;
+  if (n < PUFF_MIN) { g.amt.setX(i, 0); g.amt.needsUpdate = true; return; }
+  let x = 0, y = 0, z = 0, r = 0, gr = 0, b = 0;
+  for (const f of alive) {
+    x += f.x; y += f.y; z += f.z;
+    /* the nebula bleaches too, so a folder you abandoned reads as grey from
+       four hundred metres away -- which is where you actually see it from */
+    const c = f.shade ? f.shade.haze : hazeColor[f.fam];
+    const w = 1 - TUNE.bleach * 0.62 * f.fade, m = 0.36 * f.fade;
+    r += c.r * w + m; gr += c.g * w + m; b += c.b * w + m;
+  }
+  g.position.setXYZ(i, x / n, y / n, z / n);
+  g.tint.setXYZ(i, r / n, gr / n, b / n);
+  g.amt.setX(i, Math.min(1.15, Math.sqrt(n / ref)));
+  g.position.needsUpdate = g.tint.needsUpdate = g.amt.needsUpdate = true;
+}
+
 function buildWorld(files, label, prefix = "") {
   disposeWorld();
 
@@ -2071,53 +2093,29 @@ function buildWorld(files, label, prefix = "") {
   points.frustumCulled = false;
   scene.add(points);
 
-  /* --- haze: puffs per folder per depth bin ------------------------------ */
-  const binH = DEPTH / 38;
-  const allBins = [];
+  /* --- haze: a glow is a promise that there are fish in it -----------------
+     So a puff is made out of fish: a folder's files, wherever layout really put
+     them, gathered into cells. It sits at their mean and is only as wide as the
+     cell, so swimming into one always arrives at the files that lit it. */
+  const cell = bed.r * 0.10;
+  const cells = new Map();
   for (const p of places) {
-    if (!p.files.length) continue;
-    const bins = new Map();
     for (const f of p.files) {
-      const b = Math.round(f.y / binH);
-      let e = bins.get(b);
-      if (!e) bins.set(b, e = { p, y: 0, n: 0, r: 0, g: 0, bl: 0 });
-      e.y += f.y; e.n++;
-      /* the nebula bleaches too, so a folder you abandoned reads as grey from
-         four hundred metres away -- which is where you actually see it from */
-      const c = f.shade ? f.shade.haze : hazeColor[f.fam];
-      const w = 1 - TUNE.bleach * 0.62 * f.fade, m = 0.36 * f.fade;
-      e.r += c.r * w + m; e.g += c.g * w + m; e.bl += c.b * w + m;
+      const key = p.cx + "," + p.cz + "|" + Math.floor(f.x / cell) + "," + Math.floor(f.y / cell) + "," + Math.floor(f.z / cell);
+      let e = cells.get(key);
+      if (!e) cells.set(key, e = []);
+      e.push(f);
     }
-    for (const e of bins.values()) if (e.n >= 3) allBins.push(e);
   }
-  /* brightness is relative to how crowded this drive's bins actually are, so a
+  const puffs = [...cells.values()].filter(e => e.length >= PUFF_MIN);
+  /* brightness is relative to how crowded this drive's cells actually are, so a
      thousand-file folder is as legible as a hundred-thousand-file one */
-  const pops = allBins.map(e => e.n).sort((a, b) => a - b);
-  const ref = Math.max(4, pops.length ? pops[Math.floor(pops.length * 0.80)] : 40);
-  const puffs = [];
-  for (const e of allBins) {
-    const p = e.p;
-    const jr = mulberry32(fnv1a(p.name + "haze" + Math.round(e.y)));
-    const dens = clamp(Math.sqrt(e.n / ref), 0.20, 1.15);
-    const kk = Math.min(4, 1 + ((e.n / (ref * 0.9)) | 0));
-    const y0 = e.y / e.n;
-    for (let i = 0; i < kk; i++) {
-      const th = jr() * TAU, rad = Math.sqrt(jr()) * p.r * 0.5;
-      puffs.push({
-        x: p.cx + Math.cos(th) * rad, y: y0 + (jr() - 0.5) * binH * 1.25, z: p.cz + Math.sin(th) * rad,
-        r: e.r / e.n, g: e.g / e.n, b: e.bl / e.n,
-        sz: Math.max(radius * 0.06, p.r * 1.5), a: dens / kk,
-      });
-    }
-  }
+  const pops = puffs.map(e => e.length).sort((a, b) => a - b);
+  const puffRef = Math.max(12, pops.length ? pct(pops, 0.80) : 0);
   const hn = puffs.length;
   const hpos = new Float32Array(hn * 3), htint = new Float32Array(hn * 3);
-  const hsz = new Float32Array(hn), hamt = new Float32Array(hn);
-  puffs.forEach((q, i) => {
-    hpos[i * 3] = q.x; hpos[i * 3 + 1] = q.y; hpos[i * 3 + 2] = q.z;
-    htint[i * 3] = q.r; htint[i * 3 + 1] = q.g; htint[i * 3 + 2] = q.b;
-    hsz[i] = q.sz; hamt[i] = q.a;
-  });
+  const hsz = new Float32Array(hn).fill(cell * 2), hamt = new Float32Array(hn);
+  puffs.forEach((e, i) => { for (const f of e) f.puff = i; });
   const hg = new BufferGeometry();
   hg.setAttribute("position", new BufferAttribute(hpos, 3));
   hg.setAttribute("tint", new BufferAttribute(htint, 3));
@@ -2125,6 +2123,8 @@ function buildWorld(files, label, prefix = "") {
   hg.setAttribute("amt", new BufferAttribute(hamt, 1));
   const haze = new Points(hg, hazeMat);
   haze.frustumCulled = false;
+  haze.userData = { puffs, ref: puffRef };
+  puffs.forEach((e, i) => lightPuff(haze, i));
   scene.add(haze);
 
   /* --- instanced fish ---------------------------------------------------- */
@@ -2874,6 +2874,7 @@ if (!embedded) $("#conf-yes").addEventListener("click", async e => {
   const btn = e.currentTarget;
   btn.disabled = true; btn.textContent = "deleting";
   const list = [...net];
+  const dimmed = new Set();
   let freed = 0, failed = 0;
   for (const f of list) {
     if (!f.dir) { failed++; continue; }
@@ -2881,6 +2882,7 @@ if (!embedded) $("#conf-yes").addEventListener("click", async e => {
       await f.dir.removeEntry(f.name);
       f.dead = true; f.netted = false; freed += f.size;
       setState(f, 0);
+      if (f.puff !== undefined) dimmed.add(f.puff);
       net.delete(f);
     } catch (err) { failed++; }
   }
@@ -2893,6 +2895,7 @@ if (!embedded) $("#conf-yes").addEventListener("click", async e => {
     $("#confirm").hidden = true;
   }
   if (world) {
+    for (const i of dimmed) lightPuff(world.haze, i);   // no glow outlives its fish
     world.bytes -= freed;
     const alive = world.files.filter(f => !f.dead).length;
     $("#s-files").textContent = fmtCount(alive);
