@@ -2389,29 +2389,31 @@ const nearKelp = () => phase === "dock" &&
 const atDockEdge = () => phase === "dock" && world &&
   cam.pos.z - guide.root.position.z < -0.32;
 function syncAction() {
-  let label = "", what = "";
+  let label = "", what = "", where = "";
   if (phase === "dock" && !talkMode) {
     if (!embedded && atDockEdge()) label = "jump in";
     else if (nearKelp()) label = introSeen ? "talk to kelp" : "say hello to kelp";
   } else if (phase === "ocean" && !talkMode && aimed && !aimed.dead) {
     /* the same verb kelp gets, and then the file itself. Embedded, this button
-       is the only thing on screen that says what you are looking at, so it
-       says where the fish is from, not what kind of fish it drew */
-    label = "talk to "; what = tailPath(shownPath(aimed), 44);
+       is the only thing on screen that says what you are looking at: the
+       file's name, and under it every folder from the one you opened. Never
+       cut the folders: the front ones say which project it is */
+    label = "talk to "; what = aimed.name; where = shownDir(aimed);
   }
   /* the mouse sits beside E only while a held click would do the same thing:
      a fish in the crosshair, or Kelp in it. Near him but aimed past him, the
      click belongs to the rod. */
   const click = !!label && looking() &&
     (phase === "ocean" ? embedded : kelpAimed && label !== "jump in");
-  const key = label + what + (click ? "+" : "");
+  const key = label + where + what + (click ? "+" : "");
   if (key === actionLabel) return;
   actionLabel = key;
   elAction.hidden = !label;
   elActionMouse.hidden = !click;
-  elAction.setAttribute("aria-label", label ? `Press E${click ? " or click" : ""} to ${label}${what}` : "");
+  elAction.setAttribute("aria-label", label ? `Press E${click ? " or click" : ""} to ${label}${where}${what}` : "");
   elAction.querySelector("span").textContent = label;
-  elAction.querySelector("i").textContent = what;     // a path keeps its own case
+  elAction.querySelector("i").textContent = what;     // a file keeps its own case
+  elAction.querySelector("small").textContent = where;
 }
 function greetKelp() {
   if (!nearKelp() || isBlocked()) return;
@@ -2792,16 +2794,7 @@ const esc = s => s.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"));
 const fullPath = f => (f.path ? f.path + "/" : "") + f.name;
 /* where a fish is from, spelled from the folder you opened. A picked directory
    scans to paths below itself, so its own name goes back on the front */
-const shownPath = f => world.prefix + fullPath(f);
-/* a path that has to stay short loses its front, a whole folder at a time:
-   the file's own name is at the end, and the end is the part you need */
-function tailPath(p, max) {
-  if (p.length <= max) return p;
-  const seg = p.split("/");
-  let out = seg.pop();
-  while (seg.length && out.length + seg[seg.length - 1].length + 3 <= max) out = seg.pop() + "/" + out;
-  return seg.length ? "\u2026/" + out : out;
-}
+const shownDir = f => world.prefix + (f.path ? f.path + "/" : "");
 
 function openHaul() {
   if (embedded) return;
@@ -3149,7 +3142,7 @@ function fishLines(f) {
   const heavier = school.filter(g => g.size > f.size).length;
   const twins = world.files.filter(g => g !== f && !g.dead && g.name === f.name && g.size === f.size).length;
   const share = world.bytes ? f.size / world.bytes : 0;
-  const where = world.prefix + (f.path ? f.path + "/" : "") || "the root";
+  const where = shownDir(f) || "the root";
   const out = [`i'm ${f.name}, ${KIND[f.fam]}. i weigh ${fmtBytes(f.size)}.` +
     (share >= 0.01 ? ` that's ${Math.round(share * 100)}% of all the water here.` : "")];
   if (school.length < 2) out.push(`i swim alone in ${where}.`);
@@ -3271,7 +3264,7 @@ function updateCard() {
   if (!aimed) return;
   /* the file first, whole: its folders, then its name. The species is what
      the file drew, so it goes underneath with the rest of the facts */
-  const dir = world.prefix + (aimed.path ? aimed.path + "/" : "");
+  const dir = shownDir(aimed);
   elCardD.textContent = dir;
   elCardN.textContent = aimed.name;
   elCardF.textContent = fishName(aimed) + "  ·  " + fmtBytes(aimed.size) + "  ·  " + relAge(aimed.ageDays);
