@@ -157,11 +157,12 @@ body.has-catch #rig{opacity:.22;}
 }
 #explore-status .zone[hidden]{display:none;}
 
-/* Crossing into a zone: the name across the middle of the screen, the way a
-   game names the area you just walked into. In, a beat and a half, out. */
+/* Crossing into a zone: its name in a small strip under the clock. In, a beat
+   and a half, out. Never the middle of the screen: that is where the fish in
+   your sights is, and the button naming its file. */
 #zone-card{
   --zc:#9BE2EC;
-  position:fixed;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);
+  position:fixed;z-index:5;left:50%;top:5.6rem;transform:translateX(-50%);
   width:max-content;max-width:calc(100vw - 13rem);
   display:flex;flex-direction:column;align-items:center;text-align:center;
   pointer-events:none;opacity:0;visibility:hidden;
@@ -177,7 +178,7 @@ body.has-catch #rig{opacity:.22;}
 }
 #zone-card b{
   display:block;margin:.3rem 0 .55rem;font-weight:700;line-height:.95;
-  font-size:clamp(1.9rem,7.4vw,6.4rem);letter-spacing:.06em;white-space:nowrap;text-transform:uppercase;margin-right:-.06em;
+  font-size:clamp(1.3rem,2.6vw,2.1rem);letter-spacing:.06em;white-space:nowrap;text-transform:uppercase;margin-right:-.06em;
   color:#F6FCFD;
   text-shadow:0 0 .4em color-mix(in srgb,var(--zc) 75%,transparent),0 .06em .5em rgba(0,10,18,.9);
 }
@@ -195,10 +196,10 @@ body.has-catch #rig{opacity:.22;}
 #zone-card.on b{animation:zone-name 2.4s linear both;}
 #zone-card.on span::before,#zone-card.on span::after{animation:zone-rule 2.4s linear both;}
 @keyframes zone-card{
-  0%{opacity:0;transform:translate(-50%,-50%) translateY(1.4rem);animation-timing-function:cubic-bezier(.16,1,.3,1);}
-  16%{opacity:1;transform:translate(-50%,-50%);}
-  78%{opacity:1;transform:translate(-50%,-50%);animation-timing-function:ease-in;}
-  100%{opacity:0;transform:translate(-50%,-50%) translateY(-.6rem);}
+  0%{opacity:0;transform:translateX(-50%) translateY(-.6rem);animation-timing-function:cubic-bezier(.16,1,.3,1);}
+  16%{opacity:1;transform:translateX(-50%);}
+  78%{opacity:1;transform:translateX(-50%);animation-timing-function:ease-in;}
+  100%{opacity:0;transform:translateX(-50%) translateY(-.6rem);}
 }
 @keyframes zone-name{
   0%{letter-spacing:.26em;filter:blur(6px);animation-timing-function:cubic-bezier(.16,1,.3,1);}
@@ -214,14 +215,14 @@ body.has-catch #rig{opacity:.22;}
    are. It waits for the first zone's name to clear, then takes the same spot
    in a quieter voice -- lowercase, no rules -- and stays long enough to read. */
 #fish-note{
-  position:fixed;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);
+  position:fixed;z-index:5;left:50%;top:5.6rem;transform:translateX(-50%);
   width:max-content;max-width:calc(100vw - 13rem);
   display:flex;flex-direction:column;align-items:center;gap:.5rem;text-align:center;
   pointer-events:none;opacity:0;visibility:hidden;
 }
 #fish-note b{
   font-family:var(--f-display);font-weight:600;line-height:1.05;
-  font-size:clamp(1.4rem,4.4vw,3.4rem);letter-spacing:.02em;color:#F6FCFD;
+  font-size:clamp(1.1rem,2vw,1.6rem);letter-spacing:.02em;color:#F6FCFD;
   text-shadow:0 0 .5em rgba(155,226,236,.45),0 .06em .5em rgba(0,10,18,.9);
 }
 #fish-note span{
@@ -229,8 +230,6 @@ body.has-catch #rig{opacity:.22;}
   color:rgba(242,250,251,.86);text-shadow:0 1px 8px rgba(0,10,18,.95);
 }
 #fish-note.on{visibility:visible;animation:zone-card 4.2s linear both;}
-/* the surface HUD's own lesson waits while a zone is being named */
-body.zone-on #look-hint{opacity:0;}
 @media(prefers-reduced-motion:reduce){
   #fish-note.on{animation:zone-fade 4.2s linear both !important;}
   #zone-card.on{animation:zone-fade 2.4s linear both !important;}

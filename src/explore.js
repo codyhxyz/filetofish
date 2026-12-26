@@ -15,7 +15,6 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
       :host{background:transparent;cursor:crosshair;}
       #depth,#place,#legend,#stats,#keys,#card,#net,
       #talk-choice,#talk-mute{display:none!important;}
-      :host(.carding) #action{visibility:hidden;}
       :host(:not(.looking)) #cross,:host(.jumping) #cross{display:none!important;}
       :host(.looking) #cross{opacity:.7;}
       #action{bottom:29%;font-size:.7rem;}
@@ -82,8 +81,11 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
         lookHelp.hidden = !frame.looking;
       }
       gauge(underwater && frame.depth, frame.floor, frame.zones, phase === "ocean", blocked);
-      if (blocked) { movePad.reset(); hint.hide(); }
-      else hint.maybeShow(phase);
+      if (blocked) movePad.reset();
+      /* the lesson sits mid-screen, so it is only ever given on the dock:
+         in the water that spot belongs to the fish */
+      if (blocked || phase !== "dock") hint.hide();
+      else hint.maybeShow();
     },
   });
   /* The depth reading is a graduated beaker: the surface at the lip, the
@@ -93,16 +95,17 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
 
      The named zones ride on it as quietly as they can: a notch on the outer
      wall where each one begins, and only the zone you are in spelled out,
-     hanging down from its notch. Crossing into one says so across the middle
-     of the screen, once -- the zone only changes when you are HOLD metres
+     hanging down from its notch. Crossing into one says so at the top of the
+     screen, once -- the zone only changes when you are HOLD metres
      clear of the line, so the bob of a swim along a boundary is not a crossing,
      and a zone that has just been announced waits AGAIN ms to be announced
      again, so dithering between two is not a fanfare every few seconds.
 
      The first time in, once that first zone's name has cleared, the water says
      what the fish are. The cards take turns: nothing new lands while one is
-     up, a crossing made during the fish note waits for it, and the talk
-     button keeps out of the way until the middle of the screen is free. */
+     up, and a crossing made during the fish note waits for it. They never
+     cost you a fish: the crosshair and the button naming its file stay up
+     throughout, and a card goes the moment a fish starts talking. */
   const gauge = (() => {
     const HOLD = 2, AGAIN = 8000;
     let scale = 0, zset = null, shown = -1, you = null, read = null, label = null;
@@ -126,6 +129,7 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
         cards.clear();
         return;
       }
+      if (blocked) cards.clear();
       floor = Math.max(floor || 0, depth, 1);
       if (floor !== scale || zones !== zset) {
         scale = floor; zset = zones;
@@ -175,24 +179,18 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
       }
     };
   })();
-  /* the middle of the screen holds one card at a time. A title card restarts
+  /* the top of the screen holds one card at a time. A title card restarts
      with a class off, a reflow, and the class back on, so a second crossing
      replays it from the top; after either card goes, a GAP of clear water
      before the next one may land. */
   const cards = (() => {
     const GAP = 700;
     let cardOn = false, noteOn = false, noteDue = true, freeAt = 0;
-    const sync = () => {
-      const on = cardOn || noteOn;
-      document.body.classList.toggle("zone-on", on);
-      host.classList.toggle("carding", on);
-    };
     const end = (el, done) => e => {
       if (e.target !== el || e.pseudoElement) return;   // the rules finishing is not the card
       el.classList.toggle("on", false);
       done();
       freeAt = performance.now() + GAP;
-      sync();
     };
     card.addEventListener("animationend", end(card, () => { cardOn = false; }));
     note.addEventListener("animationend", end(note, () => { noteOn = false; noteDue = false; }));
@@ -206,18 +204,18 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
         card.classList.toggle("on", false);
         void card.offsetWidth;
         card.classList.toggle("on", true);
-        cardOn = true; sync();
+        cardOn = true;
       },
       maybeNote() {
         if (!noteDue) return;
         note.classList.toggle("on", true);
-        noteOn = true; sync();
+        noteOn = true;
       },
-      /* surfacing mid-note means it was not read: it plays on the next dive */
+      /* surfacing or talking mid-note means it was not read: it plays again */
       clear() {
         card.classList.toggle("on", false);
         note.classList.toggle("on", false);
-        cardOn = noteOn = false; freeAt = 0; sync();
+        cardOn = noteOn = false; freeAt = 0;
       },
     };
   })();
@@ -387,8 +385,8 @@ export function mountExploration(host, { sea, isBlocked: shellBlocked, onDepth, 
     });
     for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, () => { dragFrom = null; });
     return {
-      maybeShow(where) {
-        if (taught || where === "jump") return;
+      maybeShow() {
+        if (taught) return;
         if (!shownAt) shownAt = performance.now() + 1800;       // let the scene land first
         if (performance.now() > shownAt) el.classList.toggle("on", true);
       },
