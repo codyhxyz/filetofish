@@ -746,6 +746,34 @@ body.hint-send #fish{opacity:.62; transform:translateX(14px);}
 @media (prefers-reduced-motion:reduce){
   #look-hint i,#look-hint i::after{animation:none !important;}
 }
+
+/* ---------------------------------------------------------------- october */
+/* Everything here hangs off [data-season] / [data-eve] on <html>, which
+   halloween.js sets through markSeason, so out of season not one of these
+   rules matches. The warm peach accent turns pumpkin, the dark turns violet. */
+[data-season="halloween"]{--pumpkin:#FF9A3D; --pumpkin-lit:#FFC27A; --hex:#A27BFF;}
+[data-season="halloween"] .mark i{color:var(--pumpkin); text-shadow:0 0 14px rgba(255,138,42,.55);}
+[data-season="halloween"] #dexn{color:var(--pumpkin-lit);}
+[data-season="halloween"] .tool.primary .ic{background:rgba(255,154,61,.16); border-color:rgba(255,154,61,.8); color:var(--pumpkin-lit);}
+[data-season="halloween"] .tool.primary .lb{color:rgba(255,194,122,.85);}
+[data-season="halloween"] .tool.primary:hover .ic{background:var(--pumpkin); border-color:var(--pumpkin); color:#1A0B1F;}
+[data-season="halloween"] #veil{background:radial-gradient(ellipse at 50% 44%, rgba(26,8,38,.30) 0%, rgba(18,6,30,.68) 68%);}
+/* the rarity flash keeps its own colour at the heart and burns out orange, then violet */
+[data-season="halloween"] #flash{background:radial-gradient(ellipse at 50% 40%, var(--rar,#fff) 0%,
+  rgba(255,138,42,.6) 24%, rgba(140,90,240,.3) 44%, transparent 64%);}
+[data-season="halloween"] .bar i{background:linear-gradient(90deg,var(--pumpkin),var(--hex));}
+[data-season="halloween"] #dex-panel .count b{color:var(--pumpkin);}
+[data-season="halloween"] #dex-panel{border-color:rgba(162,123,255,.28);}
+[data-season="halloween"] .slot.got:hover,[data-season="halloween"] .slot.sel{border-color:var(--pumpkin);}
+[data-season="halloween"] .slot.sel{background:rgba(54,26,48,.6);}
+/* on the night itself the logo flickers like a candle in a lantern */
+[data-eve] .mark i{animation:candle 2.8s steps(1) infinite;}
+@keyframes candle{0%,100%{opacity:1}31%{opacity:.72}33%{opacity:1}64%{opacity:.86}66%{opacity:1}}
+/* An October catch keeps its colours after October: the group is a trophy shelf
+   whether or not it is the season, so these do not wait for [data-season]. */
+.grp.season h3{color:#FF9A3D;}
+.grp.season .slot.got{border-color:rgba(255,154,61,.42); background:rgba(46,22,40,.55);}
+.grp.season .slot.locked::after{color:rgba(255,154,61,.22);}
 </style>
 
 <div id="world">
@@ -943,7 +971,7 @@ body.hint-send #fish{opacity:.62; transform:translateX(14px);}
         <h2>Dex</h2>
         <div class="bar"><i id="dex-fill"></i></div>
       </div>
-      <div class="count"><b id="dex-count">0</b> / 39 species</div>
+      <div class="count"><b id="dex-count">0</b> / <span id="dex-total">39</span> species</div>
       <button id="dex-close" aria-label="Close">esc</button>
     </header>
     <div id="dex-groups"></div>
