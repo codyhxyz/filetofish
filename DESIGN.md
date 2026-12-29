@@ -229,6 +229,19 @@ track's production SoundFont, then exposes pitch/MIDI number, instrument, channe
 bar and beat, duration, gain, and swing. The page is `noindex` and built from
 `src/score.{html,js}` by `build.mjs`.
 
+**`npm run soundtrack:render [slug...]`** renders the same compiled events to a
+WAV in `soundtrack/previews/` through the real MusyngKite samples (fetched once
+and cached) with soundfont-player's envelope, so it is what the dock plays. It
+prints each track's raw peak; above 1.0 would clip on the site.
+
+Seasonal tracks are ordinary `ALL_TRACKS` entries tagged `season`, with matching
+tagged rows at the top of `MUSIC_TIME_SLOTS`; `inSeason` (from `src/season.js`)
+filters both, so out of season they are off the clock, the radio and the score.
+In October "Pumpkin Pier" (bassoon, pizzicato, celesta) takes 17-20h and "Ghost
+Tide" (tuba, reed organ, whistle) takes 20-24h. A chord's optional `walk` lists
+bass notes for the beats after the root; a track's optional `mix` trims a
+channel whose samples run hot or quiet.
+
 ## The rod
 
 Modelled as a cubic blank from an off-screen butt to the tip, with control points

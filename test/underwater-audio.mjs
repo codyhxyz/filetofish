@@ -3,6 +3,9 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { getUnderwaterInput, setUnderwaterDepth, setUnderwaterSoundOn, UNDERWATER_AUDIO } from "../src/underwater-audio.mjs";
 import * as settings from "../src/music-settings.mjs";
+import { loadSrc } from "./helpers/load-src.mjs";
+
+const { HALLOWEEN, inSeason, season } = await loadSrc("season.js");
 
 class Param {
   value = 1;
@@ -114,7 +117,7 @@ assert.equal(c.buffers.length, 1);
 // Integration: one context, two persistent lanes, shared impulse; controls follow tails.
 const storage = new Map();
 const globals = {
-  getUnderwaterInput, setUnderwaterSoundOn, ...settings,
+  getUnderwaterInput, setUnderwaterSoundOn, ...settings, HALLOWEEN, inSeason, season,
   localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
   window: { AudioContext: Context }, setInterval: () => 1, clearInterval() {},
 };
