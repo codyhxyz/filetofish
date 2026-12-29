@@ -10,19 +10,22 @@ every one has a knob.
 **Reading a folder.** Two ways in. Chromium's `showDirectoryPicker` hands back
 live handles, which is the only way a browser can ever *delete* anything, so
 that's the preferred path; `getFile()` is the expensive call and there's no
-metadata-only API, so it goes out in batches of 64. Everywhere else falls back
+metadata-only API, so it goes out in batches of 256, and folders
+are opened 32 at a time. Everywhere else falls back
 to `<input webkitdirectory>`, which is much faster because the browser does the
 walk natively, but is read-only. Either way only name, size and mtime are read
-— never contents. Capped at 250,000 files, past which the layout stops being
-comprehensible anyway.
+— never contents, except a `.gitignore`, read to know what to leave out. Capped
+at 250,000 files, past which the layout stops being comprehensible anyway.
 
-**What is left out.** Anything whose name starts with a dot, system files
-(`Thumbs.db`, `desktop.ini`, Office `~$` locks), and folders a tool fills by
-itself: `node_modules`, `bower_components`, `site-packages`, `__pycache__`,
-`Pods`, `DerivedData`. The list is `src/skip.mjs`. The folder you pick is never
-tested, only what is under it. The directory picker never opens a skipped
-folder; `<input webkitdirectory>` has already walked it, so there the files are
-only dropped from the list. The demo drive keeps its `node_modules`.
+**What is left out.** Whatever the project's own `.gitignore` files leave out,
+matched by the `ignore` package, so build output is named by the repo that makes
+it and not by a list here. An ignored folder that is a repo of its own stays in.
+Open an ignored folder directly and it is all there: rules above the folder you
+picked cannot be seen. Everywhere, repo or not: anything whose name starts with
+a dot, the system files in the `junk` package, and a few folders tools fill
+(`src/skip.mjs`). The picker never walks a skipped folder;
+`<input webkitdirectory>` already has, so there it is only dropped. The demo
+drive keeps its `node_modules`.
 
 **The net, and deleting.** Aim at a fish and click (or `E`) to net it. The net
 bar totals what you've gathered and can copy the paths, let them go, or delete

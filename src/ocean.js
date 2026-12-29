@@ -17,7 +17,7 @@ import {
 import { P as SND, speak, beats, isOn, setOn, audio, sfx } from "./sfx.js";
 import { kinOf, classOf, genusOf, cohortOf } from "./taxonomy.mjs";
 import { colourTree, shadeHSL } from "./lineage.mjs";
-import { skipFile, skipFolder } from "./skip.mjs";
+import { scanFolder, folderFromList } from "./scan.mjs";
 import { HALLOWEEN, halloween, eve, inSeason, markSeason } from "./season.js";
 
 export function initOcean(root, options = {}) {
@@ -283,62 +283,23 @@ function buildDemo() {
    Two ways in. The directory picker is Chromium-only but hands back live
    handles, which is the only way the browser can ever delete anything. The
    <input webkitdirectory> fallback works everywhere and is much faster,
-   because the browser does the walk natively -- but it is read-only. Both leave
-   out what skip.mjs names, but only below the folder that was picked: opening
-   a hidden folder on purpose still works. */
+   because the browser does the walk natively -- but it is read-only. Both go
+   through the one walker in scan.mjs. */
 const canPick = typeof window.showDirectoryPicker === "function";
 
 async function scanHandle(root, onProgress) {
-  const files = [];
-  const stack = [{ h: root, path: "" }];
-  let dirs = 0;
-  while (stack.length) {
-    const { h, path } = stack.pop();
-    dirs++;
-    const kids = [];
-    try {
-      for await (const entry of h.values()) kids.push(entry);
-    } catch (e) { continue; }                    // unreadable directory: skip it
-    const fileHandles = [];
-    for (const k of kids) {
-      if (k.kind === "directory") {
-        if (!skipFolder(k.name)) stack.push({ h: k, path: path ? path + "/" + k.name : k.name });
-      } else if (!skipFile(k.name)) fileHandles.push(k);
-    }
-    /* getFile() is the expensive call and there is no metadata-only API, so
-       fire them in batches rather than one at a time */
-    for (let i = 0; i < fileHandles.length; i += 64) {
-      const chunk = fileHandles.slice(i, i + 64);
-      const got = await Promise.all(chunk.map(fh => fh.getFile().catch(() => null)));
-      for (let j = 0; j < got.length; j++) {
-        const f = got[j];
-        if (f) files.push(makeRecord(chunk[j].name, path, f.size, f.lastModified, h));
-      }
-      onProgress(files.length, path);
-      if (files.length >= MAX_FILES) return files;
-      await new Promise(r => setTimeout(r, 0));   // let the progress bar paint
-    }
-    if (!fileHandles.length && dirs % 40 === 0) {
-      onProgress(files.length, path);
-      await new Promise(r => setTimeout(r, 0));
-    }
-  }
-  return files;
+  const found = await scanFolder(root, { max: MAX_FILES, onProgress });
+  return found.map(({ name, path, dir, file }) => makeRecord(name, path, file.size, file.lastModified, dir));
 }
 
-function scanFileList(list) {
-  const files = [];
-  for (const f of list) {
-    const rel = f.webkitRelativePath || f.name;
-    const parts = rel.split("/");
-    const name = parts.pop();
-    if (skipFile(name) || parts.slice(1).some(skipFolder)) continue;   // parts[0] is the picked folder
-    const rec = makeRecord(name, parts.join("/"), f.size, f.lastModified, null);
-    rec.file = f;                // no handle here, but the file itself can still be read
-    files.push(rec);
-    if (files.length >= MAX_FILES) break;
-  }
-  return files;
+async function scanFileList(list, onProgress) {
+  const root = folderFromList(list);
+  const found = await scanFolder(root, { max: MAX_FILES, onProgress });
+  return found.map(({ name, path, file }) => {
+    const rec = makeRecord(name, path ? root.name + "/" + path : root.name, file.size, file.lastModified, null);
+    rec.file = file;             // no handle here, but the file itself can still be read
+    return rec;
+  });
 }
 
 /* ============================================================ places
@@ -3970,7 +3931,7 @@ if (!embedded) {
     /* setTimeout, not rAF: rAF never fires in a background tab, so a scan
        started and then tabbed away from would hang forever */
     await new Promise(r => setTimeout(r, 30));
-    const files = scanFileList(inp.files);
+    const files = await scanFileList(inp.files, progress);
     const label = (inp.files[0].webkitRelativePath || "").split("/")[0] || "folder";
     elScan.hidden = true;
     canDelete = false;
@@ -4038,7 +3999,7 @@ async function loadFolder(onScan) {
     label = (list[0].webkitRelativePath || "").split("/")[0] || "your files";
     onScan(list.length, label);
     await new Promise(r => setTimeout(r, 30));     // let the count paint before the layout
-    files = scanFileList(list);
+    files = await scanFileList(list, onScan);
   }
   if (!files.length) return { kind: "folder", label, count: 0 };
   canDelete = false;

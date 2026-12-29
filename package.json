@@ -27,6 +27,8 @@
   "type": "commonjs",
   "dependencies": {
     "esbuild": "^0.28.2",
+    "ignore": "^7.0.18",
+    "junk": "^4.0.1",
     "soundfont-player": "^0.12.0",
     "three": "^0.185.1"
   }
