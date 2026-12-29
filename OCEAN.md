@@ -421,6 +421,10 @@ still exists; it is a button inside the tally, which is where it belongs.
 
 ## What it is still not doing
 
+- **Knowing which folders are layers.** Colour by descent treats every split
+  as the same kind of split, so `src` inside a project is cut like a project
+  inside `code`. Some folders are a new individual and some are a part of one.
+  The thinking so far, and why it was shelved, is in `LAYERS.md`.
 - **Reading contents.** Only name, size and mtime. The main app's real genome
   hashes the first 64 KB, so a fish here is a pure function of
   `path + name + size` instead — touching a file doesn't change its fish, but
