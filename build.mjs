@@ -1,6 +1,7 @@
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { fishIcon } from "./src/favicon.mjs";
 
 const ENT = {"·":"&#183;","—":"&#8212;","→":"&#8594;","×":"&#215;",
              "…":"&#8230;","–":"&#8211;","✓":"&#10003;","✗":"&#10007;",
@@ -67,12 +68,9 @@ fs.writeFileSync("mockups/index.html", doc);
 // 2) standalone build: our own <head> -- viewport is what makes it usable on a phone
 const ORIGIN = "https://filetofish.codyh.xyz";
 const DESC = "Drop in any file. It comes back as a fish.";
-const FAVICON = "data:image/svg+xml," + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
-  `<rect width="32" height="32" fill="#2E9FC4"/>` +
-  `<path d="M6 16 L13 10 L22 10 L26 16 L22 22 L13 22 Z" fill="#E8DCC0" stroke="#0B1517" stroke-width="2" stroke-linejoin="round"/>` +
-  `<path d="M6 16 L2 11 L2 21 Z" fill="#E8DCC0" stroke="#0B1517" stroke-width="2" stroke-linejoin="round"/>` +
-  `<circle cx="21" cy="15" r="2" fill="#0B1517"/></svg>`);
+/* the plain fish; in October the page redraws it in costume at runtime, so the
+   baked <head> -- and every out-of-season share -- stays this one */
+const FAVICON = fishIcon();
 
 // a <title> inside <body> is invalid; hoist it into the real head
 const titleMatch = doc.match(/<title>([\s\S]*?)<\/title>/i);

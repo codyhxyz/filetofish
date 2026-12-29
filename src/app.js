@@ -6,7 +6,8 @@ import {
 import { Sea, WEATHERS, fxFromSearch, rolledWeather } from "./sea.js";
 import { mountExploration } from "./explore.js";
 import { setUnderwaterDepth } from "./underwater-audio.mjs";
-import { kinOf, classOf, stepOf, genusOf, ranksOf } from "./taxonomy.mjs";
+import { strBytes, mulberry32, makeFish, DEX_GROUPS, PATTERNS, RANK, RARE_LOOK, ARCH_BY_KEY, dexRows, dexProgress } from "./genome.js";
+import { dressPage, castPool, gotAway, BURST } from "./halloween.js";
 import {
   Scene, PerspectiveCamera, OrthographicCamera, WebGLRenderer, Mesh, Group,
   BufferGeometry, BufferAttribute, ShaderMaterial, SphereGeometry, ConeGeometry, PlaneGeometry,
@@ -38,20 +39,6 @@ addEventListener("keydown", e => {
   else if (!elSettingsPanel.hidden) { openSettings(false); elSettingsBtn.focus(); }
 });
 
-function fnv1a(bytes, seed) {
-  let h = (seed >>> 0) || 0x811c9dc5;
-  for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193); }
-  return h >>> 0;
-}
-const strBytes = s => { const a = []; for (let i = 0; i < s.length; i++) a.push(s.charCodeAt(i) & 255); return a; };
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
 function fmtBytes(n) {
   if (n < 1024) return n + " B";
   const u = ["KB", "MB", "GB", "TB"]; let i = -1, v = n;
@@ -60,118 +47,6 @@ function fmtBytes(n) {
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => "&#" + c.charCodeAt(0) + ";");
 const hex32 = n => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
-
-/* ============================================================ genome */
-/* what a file is is read in taxonomy.mjs; down here a kingdom is a colour */
-const HUE = { image: 18, video: 254, audio: 312, code: 132, doc: 40, archive: 202, font: 336, other: 196 };
-const PRE = ["Brass", "Dappled", "Salt", "Moon", "Bramble", "Pocket", "Rusted", "Velvet", "Paper", "Hollow",
-  "Lantern", "Speckled", "Drowsy", "Copper", "Cobble", "Midnight", "Sunday", "Wobbly", "Glass", "Thimble",
-  "Marbled", "Quiet", "Tin", "Wandering", "Bitter", "Harbour", "Fenwick", "Ashen", "Gilded", "Sallow"];
-const NOUN = {
-  perch: ["Perch", "Bream", "Roach", "Rudd", "Dace", "Chub", "Tench", "Ruffe"],
-  torpedo: ["Tuna", "Mackerel", "Bonito", "Swordfish", "Marlin", "Scad"],
-  flat: ["Turbot", "Sole", "Flounder", "Dory", "Pomfret", "Moonfish"],
-  eel: ["Eel", "Lamprey", "Conger", "Gunnel", "Snakefish"],
-  puffer: ["Puffer", "Blowfish", "Lumpsucker", "Globefish"],
-  shark: ["Shark", "Dogfish", "Hound", "Tope"],
-  angler: ["Angler", "Monkfish", "Toadfish", "Sculpin", "Grouper"],
-};
-
-/* archetypes give categorical variety -- jittering one shape only ever reads as one fish.
-   `order` is what the ladder calls the body plan, `water` is which files come
-   back as it: the dex prints that over each group, because a species you can
-   only reach with the right kind of file needs to say which kind. */
-const ARCH = [
-  { key: "perch", order: "perches", water: "documents and fonts", pF: [.50, .74], pB: [.74, 1.02], dep: [.36, .52], gir: [.17, .26], tails: ["fan", "spade", "round"], dor: [.16, .28], stretch: [1, 1.08] },
-  { key: "torpedo", order: "torpedoes", water: "video under 32 MB", pF: [.55, .78], pB: [.95, 1.35], dep: [.24, .34], gir: [.16, .23], tails: ["fork"], dor: [.10, .17], stretch: [1.14, 1.3], bill: .6, dor2: 1 },
-  { key: "flat", order: "flatfish", water: "images", pF: [.62, .88], pB: [.66, .90], dep: [.62, .86], gir: [.09, .14], tails: ["fan", "round"], dor: [.22, .34], stretch: [.82, .94] },
-  { key: "eel", order: "eels", water: "audio, and code under 32 KB", pF: [.34, .50], pB: [.36, .56], dep: [.12, .18], gir: [.10, .15], tails: ["round"], dor: [.05, .09], stretch: [1.5, 1.8], barbel: .7 },
-  { key: "puffer", order: "puffers", water: "archives", pF: [.88, 1.15], pB: [.88, 1.15], dep: [.54, .70], gir: [.42, .58], tails: ["fan"], dor: [.07, .12], stretch: [.72, .84], spikes: 1 },
-  { key: "shark", order: "sharks", water: "video over 32 MB", pF: [.56, .78], pB: [1.02, 1.42], dep: [.26, .37], gir: [.17, .25], tails: ["fork"], dor: [.32, .46], stretch: [1.2, 1.4], dor2: 1 },
-  { key: "angler", order: "anglers", water: "heavy code, and anything unrecognised", pF: [.28, .44], pB: [.98, 1.42], dep: [.44, .60], gir: [.25, .36], tails: ["round", "spade"], dor: [.10, .18], stretch: [.90, 1.0], lure: .8, barbel: .35 },
-];
-/* kingdom -> body plan, by class where the weight changes the animal: a clip
-   is a tuna and a feature film is a shark; a source file is an eel and the
-   bundle it was built into is the thing with the lamp. A picture is flat, a
-   waveform is an eel, an archive is inflated, and what nothing recognises came
-   up from the dark. */
-const ORDER = {
-  image: ["flat", "flat", "flat", "flat"],
-  video: ["torpedo", "torpedo", "shark", "shark"],
-  audio: ["eel", "eel", "eel", "eel"],
-  code: ["eel", "angler", "angler", "angler"],
-  doc: ["perch", "perch", "perch", "perch"],
-  archive: ["puffer", "puffer", "puffer", "puffer"],
-  font: ["perch", "perch", "perch", "perch"],
-  other: ["angler", "angler", "angler", "angler"],
-};
-const ARCH_BY_KEY = Object.fromEntries(ARCH.map(a => [a.key, a]));
-const PATTERNS = ["plain", "bands", "spots", "stripe"];
-
-/* the hash makes infinite individuals, so the finite thing to complete is the
-   species table: order x noun, plus the zero-byte ghost. */
-const SPECIES = [];
-for (const a of ARCH)
-  NOUN[a.key].forEach((noun, i) => SPECIES.push({ key: a.key + "/" + i, arch: a.key, noun }));
-SPECIES.push({ key: "special/ghost", arch: "special", noun: "Ghost Minnow" });
-const SPECIES_INDEX = new Map(SPECIES.map((s, i) => [s.key, i]));
-const RANK = { Common: 1, Uncommon: 2, Rare: 3, Legendary: 4, Mythic: 5 };
-/* ink colour of the silhouette pass + how hard the sheen sweeps */
-const RARE_LOOK = {
-  Common:    { ink: [0.043, 0.062, 0.070], sheen: 0.0,  css: "#DCE7E9" },
-  Uncommon:  { ink: [0.035, 0.105, 0.098], sheen: 0.0,  css: "#7FD6C4" },
-  Rare:      { ink: [0.075, 0.180, 0.520], sheen: 0.22, css: "#8AB6FF" },
-  Legendary: { ink: [0.330, 0.130, 0.560], sheen: 0.42, css: "#C79BFF" },
-  Mythic:    { ink: [0.820, 0.560, 0.130], sheen: 0.70, css: "#FFC24A" },
-};
-
-function makeFish(meta, forcedHash) {
-  const mime = meta.type || "";
-  const kin = kinOf(meta.name, mime);
-  const h1 = fnv1a(strBytes(meta.name + "|" + meta.size + "|" + mime));
-  const h2 = forcedHash != null ? (forcedHash >>> 0) : fnv1a(meta.bytes || [], h1);
-  const r = mulberry32(h2 ^ 0x9E3779B9);
-  const R = ([a, b]) => a + r() * (b - a);
-
-  /* the species is classified, not dealt: kingdom and class pick the body
-     plan, family and weight pick the noun. The hash gets what is left. */
-  const step = stepOf(meta.size);
-  const A = ARCH_BY_KEY[ORDER[kin.kingdom][classOf(step)]];
-
-  const lz = Math.clz32(h2);
-  const f = {
-    file: meta, hash: h2, arch: A.key,
-    rarity: lz >= 8 ? "Mythic" : lz >= 5 ? "Legendary" : lz >= 3 ? "Rare" : lz >= 1 ? "Uncommon" : "Common",
-    ghost: meta.size === 0,
-    pFront: R(A.pF), pBack: R(A.pB), depth: R(A.dep), girth: R(A.gir), stretch: R(A.stretch),
-    belly: 1.02 + r() * 0.44, arch2: 0.02 + r() * 0.07, headRound: 0.20 + r() * 0.34,
-    tail: A.tails[(h2 >>> 3) % A.tails.length],
-    tailLen: 0.26 + r() * 0.26, tailH: 0.28 + r() * 0.30,
-    dorsalH: R(A.dor), dorsalA: 0.26 + r() * 0.10, dorsalB: 0.58 + r() * 0.16,
-    analH: 0.08 + r() * 0.11, pectH: 0.12 + r() * 0.11,
-    eyeR: 0.052 + r() * 0.034,
-    bill: A.bill && r() < A.bill, spikes: !!A.spikes,
-    lure: A.lure && r() < A.lure, barbel: A.barbel && r() < A.barbel, dor2: !!A.dor2,
-    pattern: PATTERNS[(h2 >>> 6) % 4], patFreq: 6 + r() * 12,
-    hue: (HUE[kin.kingdom] + (r() * 44 - 22) + 360) % 360,
-    sat: 16 + r() * 22,          // muted: OSRS never goes saturated
-    lig: 34 + r() * 20,
-    wobble: r(),
-  };
-  f.cm = clamp(3 + Math.log2(meta.size + 1) * 2.7, 2, 170) * (meta.size > 5e8 ? 1.45 : 1);
-  /* the promise of the whole thing: bigger file, bigger animal */
-  const st = clamp(Math.log2(meta.size + 1) / 31, 0, 1);
-  f.scale01 = 0.50 + 0.50 * st;
-  f.icon01 = 0.72 + 0.28 * st;
-  const nouns = NOUN[A.key];
-  const ni = genusOf(kin, step, nouns.length);
-  f.noun = nouns[ni];
-  f.speciesKey = f.ghost ? "special/ghost" : A.key + "/" + ni;
-  f.name = f.ghost ? "Ghost Minnow" : PRE[(h2 >>> 13) % PRE.length] + " " + f.noun;
-  if (f.ghost) { f.rarity = "Mythic"; f.sat = 6; f.lig = 68; f.noun = "Ghost Minnow"; }
-  f.ranks = ranksOf(kin, meta.size, A.order, f.noun);
-  return f;
-}
 
 /* ============================================================ geometry */
 function peakOf(f) {
@@ -331,10 +206,10 @@ function buildFish(f) {
     uBase: { value: C(f.hue, f.sat, f.lig) },
     uBelly: { value: C(f.hue - 8, f.sat * 0.45, f.lig + 20) },
     uBack: { value: C(f.hue + 3, f.sat + 8, f.lig - 13) },
-    uMark: { value: C(f.hue + ((f.hash >>> 21) % 44) - 22, f.sat + 16, f.lig - 22) },
+    uMark: { value: C(f.hue + f.mark[0], f.sat + f.mark[1], f.lig + f.mark[2]) },
     uPattern: { value: PATTERNS.indexOf(f.pattern) },
     uPatFreq: { value: f.patFreq },
-    uGhost: { value: f.ghost ? 1 : 0 },
+    uGhost: { value: f.pallor },
   };
   const mat = new ShaderMaterial({ vertexShader: FISH_VERT, fragmentShader: FISH_FRAG, uniforms, side: DoubleSide });
   const inner = new Group(), geos = [];
@@ -388,12 +263,12 @@ function buildFish(f) {
   }
   // anglerfish lure
   if (f.lure) {
-    const stalk = new ConeGeometry(0.016, 0.44, 4), bulb = new SphereGeometry(0.055, 6, 4);
+    const stalk = new ConeGeometry(0.016, 0.44, 4), bulb = new SphereGeometry(0.055 * f.lureK, 6, 4);
     geos.push(stalk, bulb);
     const s = new Mesh(stalk, mat);
     s.position.set(spineX(0.24, f), radiusAt(0.24, f, peak) * f.depth + 0.20, 0);
     s.rotation.z = 0.42; inner.add(s);
-    const b = new Mesh(bulb, flatMat(0xD9CE9A));
+    const b = new Mesh(bulb, flatMat(f.lureHex));
     b.position.set(s.position.x - 0.18, s.position.y + 0.19, 0); inner.add(b);
   }
   // barbels
@@ -628,9 +503,11 @@ function FishStage(canvas) {
       const [x, y] = toWorld(nx, ny);
       emit(x, y, n || 1, { dir: -Math.PI / 2, spread: 0.6, speed: 0.25, jitter: 0.6, life: 1.1, grav: 3.2, col: DROP });
     },
-    burst(nx, ny, css) {
-      const c = new Color(css), [x, y] = toWorld(nx, ny);
-      emit(x, y, 28, { speed: 2.2, lift: 0.3, jitter: 0.08, life: 0.70, grav: 1.4, col: [c.r, c.g, c.b] });
+    /* one colour per rarity; a season can throw a few of its own in with it */
+    burst(nx, ny, ...css) {
+      const [x, y] = toWorld(nx, ny);
+      for (const c of css.map(s => new Color(s)))
+        emit(x, y, Math.round(28 / css.length), { speed: 2.2, lift: 0.3, jitter: 0.08, life: 0.70, grav: 1.4, col: [c.r, c.g, c.b] });
     },
     clearParts() { parts.length = 0; },
     /* nx/ny in viewport fractions; s is 0..1 of the fitted size */
@@ -788,7 +665,8 @@ async function readMeta(file) {
   } catch (e) { }
   return { name: file.name, size: file.size, type: file.type, bytes };
 }
-const SAMPLES = [
+/* in season the pond is restocked with a few costumed samples; see halloween.js */
+const SAMPLES = castPool([
   { name: "IMG_4417.HEIC", size: 3281920, type: "image/heic" },
   { name: "voice-memo-2.m4a", size: 11744512, type: "audio/mp4" },
   { name: "index.tsx", size: 4182, type: "text/typescript" },
@@ -799,10 +677,11 @@ const SAMPLES = [
   { name: "screenshot 2026-08-16.png", size: 884120, type: "image/png" },
   { name: "main.rs", size: 21044, type: "text/rust" },
   { name: "empty.txt", size: 0, type: "text/plain" },
-];
+]);
 let sampleIdx = (Math.random() * SAMPLES.length) | 0;
 
 /* ============================================================ app */
+dressPage();                                      /* [data-season] for the stylesheet, and the tab icon */
 const seaCv = $("#sea"), fishCv = $("#fish"), rig = $("#rig");
 const sea = Sea(seaCv);
 sea?.setFx(fxFromSearch(location.search));   /* ?fx= picks the lighting techniques; see sea.js */
@@ -881,6 +760,10 @@ let bob = { x: 0, y: 0 }, target = { x: 0, y: 0 }, from = { x: 0, y: 0 };
 /* where a fish leaving re-enters the water, and the trail it leaves heading out */
 let sendTo = { x: 0, y: 0 }, goneNote = "sent", goneWake = false, sentSplash = false, wake = null;
 let stowTo = { x: 0, y: 0 };
+/* the one that got away: something enormous takes the bait first, the line
+   parts, and the cast goes out again for the file's own fish. `monster` is
+   rolled once per cast; `snapAt` is where the line was when it went. */
+let monster = false, snapAt = { x: 0, y: 0 }, nextBoil = 0;
 const say = s => { elStatus.textContent = s; };
 /* the blank flexes as a damped spring, so releasing a load whips through on its own */
 let bend = 0, bendV = 0;
@@ -1003,10 +886,12 @@ function layout() {
   W = w; H = h; rig.setAttribute("viewBox", `0 0 ${W} ${H}`);
 }
 
-function splash(str, now) {
-  const p = sea && sea.screenToWorld(target.x, target.y);
+/* a ring on the water under a point on screen */
+function rippleAt(x, y, str, now) {
+  const p = sea && sea.screenToWorld(x, y);
   if (p) sea.ripple(p[0], p[1], str, now);
 }
+const splash = (str, now) => rippleAt(target.x, target.y, str, now);
 
 /* a chain of ripples marching out toward the horizon: something under the
    surface, still swimming, already someone else's */
@@ -1019,8 +904,7 @@ function stepWake(dt, now) {
   if (wake.t >= wake.dur) { wake = null; return; }
   if (wake.t < wake.next) return;
   const k = wake.t / wake.dur;
-  const p = sea && sea.screenToWorld(lerp(wake.x0, wake.x1, k), lerp(wake.y0, wake.y1, k));
-  if (p) sea.ripple(p[0], p[1], 0.9 * (1 - k * 0.75), now);
+  rippleAt(lerp(wake.x0, wake.x1, k), lerp(wake.y0, wake.y1, k), 0.9 * (1 - k * 0.75), now);
   wake.next = wake.t + 0.15;
 }
 
@@ -1032,6 +916,9 @@ function enter(s, now) {
   }
   if (s === "wait") { say(hex32(fish.hash)); splash(1.35, now); sfx("plop"); }
   if (s === "bite") { say("something's biting"); splash(0.9, now); sfx("bite"); shake = 3.5; duckMusic(0.25, 1.2); }
+  if (s === "steal") { monster = false; say("something enormous"); splash(1.9, now); sfx("lunge"); shake = 9; duckMusic(0.1, 3.2); }
+  /* it goes with the bait and the float, and leaves a wake heading out */
+  if (s === "snap") { snapAt = { x: bob.x, y: bob.y }; say("snapped · the one that got away"); sfx("snap"); shake = 12; startWake(bob.x, bob.y); }
   if (s === "reel") {
     splash(1.6, now); say("reeling in"); sfx("splash"); sfx("reel", 1.0);
     stage.splash(bob.x / Math.max(W, 1), bob.y / Math.max(H, 1));
@@ -1041,7 +928,7 @@ function enter(s, now) {
   if (s === "caught") {
     document.body.classList.add("has-catch");
     duckMusic(0.15, 2.2);
-    $("#p-rar").textContent = fish.rarity;
+    $("#p-rar").textContent = fish.season ? `${fish.rarity} · ${fish.season}` : fish.rarity;
     $("#p-rar").style.color = (RARE_LOOK[fish.rarity] || RARE_LOOK.Common).css;
     $("#p-nm").textContent = fish.name;
     $("#p-sub").textContent = `${fish.cm.toFixed(0)} cm · ${fish.file.name} · ${fmtBytes(fish.file.size)}`;
@@ -1052,7 +939,7 @@ function enter(s, now) {
     }
     /* what keeping is worth *here*, printed on the button that does it -- the
        decision belongs on the option it decides, not in a line further up */
-    const prev = DEX[fish.speciesKey], n = dexCount(), total = SPECIES.length;
+    const prev = DEX[fish.speciesKey], { n, total } = dexProgress(DEX);
     $("#keep").classList.toggle("fresh", !prev);
     $("#keep-cost").textContent =
       !prev ? `new species · ${n + 1}/${total}`
@@ -1064,15 +951,17 @@ function enter(s, now) {
     $("#bulk-done").hidden = !fish.bulk;
     history.replaceState(null, "", "#f=" + packFish(fish));
     const look = RARE_LOOK[fish.rarity] || RARE_LOOK.Common;
-    if (RANK[fish.rarity] >= 3) {                 // rarity should be a moment, not just a colour
-      stage.burst(0.5, 0.40, look.css);
+    /* rarity should be a moment, not just a colour -- and so should a costume */
+    const moment = RANK[fish.rarity] >= 3 || !!fish.season;
+    if (moment) {
+      stage.burst(0.5, 0.40, look.css, ...BURST);
       document.body.style.setProperty("--rar", look.css);
       document.body.classList.remove("rar-flash");
       void document.body.offsetWidth;             // restart the animation
       document.body.classList.add("rar-flash");
     }
     shake = 6;
-    sfx("land", RANK[fish.rarity] >= 3);
+    sfx("land", moment);
     /* nothing is logged yet -- what happens to it is the player's call */
     say(fish.shared ? "someone else's catch · it's yours if you keep it" : "on the line");
   }
@@ -1115,7 +1004,8 @@ function saveDex() {
     try { localStorage.setItem(DEX_KEY, JSON.stringify(DEX)); } catch (e2) { }
   }
 }
-const dexCount = () => Object.keys(DEX).length;
+/* "n/total" against whatever the dex holds today (see dexProgress) */
+const tally = () => { const { n, total } = dexProgress(DEX); return `${n}/${total}`; };
 
 /* returns true when this is a species we have never seen */
 function record(f) {
@@ -1190,24 +1080,25 @@ function makeCard(f) {
 }
 
 function syncDexButton() {
-  $("#dexn").textContent = `${dexCount()}/${SPECIES.length}`;
+  $("#dexn").textContent = tally();
 }
 
 const dexEl = $("#dex"), groupsEl = $("#dex-groups"), detailEl = $("#dex-detail");
 let freshKeys = new Set();
 
 function renderDex() {
-  const n = dexCount();
+  const { n, total } = dexProgress(DEX), shown = dexRows(DEX);
   $("#dex-count").textContent = n;
-  $("#dex-fill").style.width = (n / SPECIES.length * 100).toFixed(1) + "%";
-  const order = [...ARCH.map(a => a.key), "special"];
-  groupsEl.innerHTML = order.map(g => {
-    const rows = SPECIES.filter(s => s.arch === g);
+  $("#dex-total").textContent = total;
+  $("#dex-fill").style.width = (n / total * 100).toFixed(1) + "%";
+  groupsEl.innerHTML = DEX_GROUPS.map(g => {
+    const rows = shown.filter(s => s.arch === g);
     if (!rows.length) return "";
     const got = rows.filter(s => DEX[s.key]).length;
     /* the heading says which files swim here, or a locked slot is a guess */
-    const a = ARCH_BY_KEY[g], head = a ? `${a.order} <em>${a.water}</em>` : `ghosts <em>empty files</em>`;
-    return `<div class="grp"><h3>${head} &#183; ${got}/${rows.length}</h3><div class="slots">` +
+    const a = ARCH_BY_KEY[g], head = a ? `${a.order} <em>${a.water}</em>`
+      : rows[0].season ? `${g} <em>a few fish in costume, october only</em>` : `ghosts <em>empty files</em>`;
+    return `<div class="grp${rows[0].season ? " season" : ""}"><h3>${head} &#183; ${got}/${rows.length}</h3><div class="slots">` +
       rows.map(s => {
         const e = DEX[s.key];
         if (!e) return `<div class="slot locked" title="not yet caught"></div>`;
@@ -1218,7 +1109,7 @@ function renderDex() {
           `<i class="dot r${RANK[e.r] || 1}"></i></button>`;
       }).join("") + `</div></div>`;
   }).join("");
-  detailEl.innerHTML = n === SPECIES.length
+  detailEl.innerHTML = n === total
     ? `<span class="done">every species logged. that is the whole sea.</span>`
     : `<span class="empty">pick a slot</span>`;
 }
@@ -1265,6 +1156,8 @@ function frame(nowMs) {
   else if (state === "cast") bt = 16;
   else if (state === "wait") bt = 20 + Math.sin(now * 2.1) * 4;
   else if (state === "bite") bt = 78 + Math.sin(now * 26) * 26;
+  else if (state === "steal") bt = lerp(110, 240, ease(clamp(age / 1.5, 0, 1))) + Math.sin(now * 31) * 34;
+  else if (state === "snap") bt = 10;             // the spring does the whiplash on its own
   else if (state === "reel") bt = lerp(185, 60, ease(clamp(age / 1.05, 0, 1))) + Math.sin(now * 17) * 9;
   else if (state === "send") bt = lerp(-80, 24, ease(clamp(age / 0.9, 0, 1)));
   else if (state === "release") bt = lerp(46, 18, ease(clamp(age / 0.9, 0, 1)));
@@ -1295,8 +1188,24 @@ function frame(nowMs) {
     bob.y = lerp(from.y, target.y, e) - Math.sin(k * Math.PI) * H * 0.20;
     if (k >= 1) enter("wait", now);
   }
-  else if (state === "wait") { bob.x = target.x; bob.y = target.y + Math.sin(now * 4.2) * 3; if (age > 1.0) enter("bite", now); }
+  else if (state === "wait") { bob.x = target.x; bob.y = target.y + Math.sin(now * 4.2) * 3; if (age > 1.0) enter(monster ? "steal" : "bite", now); }
   else if (state === "bite") { bob.x = target.x + Math.sin(now * 26) * 2; bob.y = target.y + 6 + Math.sin(now * 20) * 4; if (age > 0.8) enter("reel", now); }
+  /* the float goes under and keeps going, out and down, and the sea boils over it */
+  else if (state === "steal") {
+    const k = clamp(age / 1.5, 0, 1), e = ease(k);
+    bob.x = target.x + e * W * 0.09 + Math.sin(now * 23) * 4 * (1 - k);
+    bob.y = target.y + 10 + e * H * 0.07;
+    shake = Math.max(shake, 3 + 6 * k);
+    if (now > nextBoil) { rippleAt(bob.x, bob.y, 0.6, now); nextBoil = now + 0.32; }
+    if (k >= 1) enter("snap", now);
+  }
+  /* the line parts: its loose end whips back past the tip, then the cast goes out again */
+  else if (state === "snap") {
+    const k = clamp(age / 1.6, 0, 1), e = ease(clamp(k / 0.4, 0, 1));
+    bob.x = lerp(snapAt.x, T.x - 18, e);
+    bob.y = lerp(snapAt.y, T.y + 58, e) - Math.sin(e * Math.PI) * H * 0.12;
+    if (k >= 1) enter("load", now);
+  }
   else if (state === "reel") {
     const k = clamp(age / 1.05, 0, 1), e = ease(k);
     bob.x = lerp(target.x, W * 0.5, e);
@@ -1316,8 +1225,7 @@ function frame(nowMs) {
     if (!sentSplash && k >= 0.62) {
       sentSplash = true;
       stage.splash(bob.x / Math.max(W, 1), bob.y / Math.max(H, 1));
-      const p = sea && sea.screenToWorld(bob.x, bob.y);
-      if (p) sea.ripple(p[0], p[1], 1.5, now);
+      rippleAt(bob.x, bob.y, 1.5, now);
       shake = 4.5;
     }
     if (k >= 1) enter("gone", now);
@@ -1331,8 +1239,7 @@ function frame(nowMs) {
     if (!sentSplash && k >= 0.66) {
       sentSplash = true;
       stage.splash(bob.x / Math.max(W, 1), bob.y / Math.max(H, 1));
-      const p = sea && sea.screenToWorld(bob.x, bob.y);
-      if (p) sea.ripple(p[0], p[1], 1.7, now);
+      rippleAt(bob.x, bob.y, 1.7, now);
       shake = 3;
     }
     if (k >= 1) enter("gone", now);
@@ -1352,16 +1259,18 @@ function frame(nowMs) {
   }
 
   const holding = state === "caught" || state === "send" || state === "release" || state === "stow";
-  const onWater = !holding && state !== "reel";
+  const sunk = state === "snap" || (state === "steal" && age > 0.9);
+  const onWater = !holding && state !== "reel" && !sunk;
   nLine.setAttribute("opacity", holding ? "0" : "1");
   nBob.setAttribute("opacity", onWater ? "1" : "0");
   if (!holding) {
-    const sag = state === "cast" ? 6 : state === "bite" ? 8 : state === "reel" ? 2 : 24;
+    const sag = state === "cast" ? 6 : state === "bite" ? 8 : state === "reel" || state === "steal" ? 2 : 24;
     nLine.setAttribute("d", `M ${T.x.toFixed(1)} ${T.y.toFixed(1)} Q ${((T.x + bob.x) / 2).toFixed(1)} ${((T.y + bob.y) / 2 + sag).toFixed(1)} ${bob.x.toFixed(1)} ${bob.y.toFixed(1)}`);
     if (onWater) nBob.setAttribute("transform", `translate(${bob.x.toFixed(1)} ${bob.y.toFixed(1)})`);
   }
-  nBang.setAttribute("opacity", state === "bite" ? "1" : "0");
-  if (state === "bite") nBang.setAttribute("transform", `translate(${bob.x.toFixed(1)} ${(bob.y - 42).toFixed(1)})`);
+  const bang = state === "bite" || (state === "steal" && !sunk);
+  nBang.setAttribute("opacity", bang ? "1" : "0");
+  if (bang) nBang.setAttribute("transform", `translate(${bob.x.toFixed(1)} ${(bob.y - 42).toFixed(1)})`);
 
   stage.place(bob.x / Math.max(W, 1), bob.y / Math.max(H, 1), sc, tilt, vis);
 
@@ -1404,6 +1313,7 @@ function accept(meta) {
   // Underwater has a specimen reveal, not an above-water casting pantomime.
   if (REDUCED || exploration?.getUnderwater() || document.body.classList.contains("third-person") ||
       (sea && !sea.screenToWorld(target.x, target.y))) { enter("caught", now); return; }
+  monster = gotAway();
   enter("load", now);
 }
 
@@ -1586,7 +1496,7 @@ $("#keep").addEventListener("click", e => {
   const fresh = record(fish);                    // only now does it go in the book
   if (fresh) freshKeys.add(fish.speciesKey);
   goneWake = false;
-  goneNote = fresh ? `new species · ${dexCount()}/${SPECIES.length} logged` : `kept · ${dexCount()}/${SPECIES.length} logged`;
+  goneNote = `${fresh ? "new species" : "kept"} · ${tally()} logged`;
   const btn = $("#dexbtn");
   btn.classList.remove("pop"); void btn.offsetWidth; btn.classList.add("pop");
   setTimeout(() => btn.classList.remove("pop"), 700);

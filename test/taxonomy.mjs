@@ -4,6 +4,7 @@ import vm from "node:vm";
 import {
   kinOf, classOf, stepOf, stepLabel, genusOf, cohortOf, ranksOf, CLASSES,
 } from "../src/taxonomy.mjs";
+import { loadSrc } from "./helpers/load-src.mjs";
 
 // every rank is a fact about the file, broadest first
 const png = kinOf("screenshot 2026-08-16.png");
@@ -46,13 +47,11 @@ assert.equal(cohortOf(png, 20), cohortOf(kinOf("other.PNG"), 20));
 assert.notEqual(cohortOf(png, 20), cohortOf(png, 21));
 
 /* ------------------------------------------------------------- the dock */
-const app = fs.readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-const ctx = vm.createContext({ kinOf, classOf, stepOf, genusOf, ranksOf });
-vm.runInContext(
-  app.slice(app.indexOf("const clamp ="), app.indexOf("const lerp =")) +
-  app.slice(app.indexOf("function fnv1a"), app.indexOf("/* ============================================================ geometry")) +
-  ";globalThis.api = { makeFish, SPECIES, ARCH, ORDER };", ctx);
-const { makeFish, SPECIES, ARCH, ORDER } = ctx.api;
+const genome = await loadSrc("genome.js");
+const { ARCH, ORDER } = genome;
+// the year-round fish, whatever month the suite runs in; test/halloween.mjs has October
+const makeFish = (meta, hash) => genome.makeFish(meta, hash, null);
+const SPECIES = genome.SPECIES.filter(s => !s.season);
 const fishOf = (name, size, bytes = [1, 2, 3]) => makeFish({ name, size, type: "", bytes });
 
 // the body plan is the kingdom's, and the weight's where the weight matters

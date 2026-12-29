@@ -13,6 +13,10 @@ export const P = {
   land: { root: 523.25, step: 0.082, dur: 0.26, sqGain: 0.20, subGain: 0.24, rareGain: 0.18 },
   sparkle: { f0: 1046.5, step: 0.055, dur: 0.20, gain: 0.26, rise: 1.5 },
   tick: { hp: 3000, hissGain: 0.24, toneF0: 880, toneF1: 660, toneGain: 0.13 },
+  lunge: { f0: 120, f1: 36, dur: 0.75, gain: 0.48, lo: 900, hi: 140, rumbleDur: 1.1, rumbleGain: 0.40,
+           strainF0: 150, strainF1: 420, strainDur: 1.4, strainGain: 0.05 },
+  snap: { crackHp: 2600, crackDur: 0.035, crackGain: 0.62, twangF0: 1500, twangF1: 150, twangDur: 0.34, twangGain: 0.24,
+          clicks: 16, spinDur: 0.7, spinGain: 0.18, spinEase: 1.8 },
   voice: { step: 0.056, gain: 0.40, pitch: 306, rise: 1.055,
            f1: 620, f2: 1750, f3: 2740, q: 2.6, tilt: 3400,
            glide: 0.013, fall: 0.13, ask: 0.20, hissGain: 0.17 },
@@ -115,6 +119,16 @@ function hiss(c, t, dur, peak, type, f0, f1, q, dest) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(bp); bp.connect(g); g.connect(dest || BUS);
   s.start(t); s.stop(t + dur + 0.02);
+}
+
+/* n highpassed clicks over `span`, spaced by k^ease so they slow and fade:
+   the reel bringing a fish in, or spinning free when the line goes */
+function ratchet(c, t0, clicks, span, ease, gain, hp, clickDur) {
+  const n = Math.max(3, Math.round(clicks));
+  for (let i = 0; i < n; i++) {
+    const k = i / n;
+    hiss(c, t0 + Math.pow(k, ease) * span, clickDur, gain * (1 - k * 0.55), "highpass", hp, hp, 0.7);
+  }
 }
 
 /* ---------------------------------------------------------------- animalese
@@ -335,12 +349,8 @@ export const SFX = {
     bleep(c, t, "sine", p.toneF0, p.toneF1, 0.16, p.toneGain);
   },
   reel(dur) {                                 // ratchet, slowing as it lands
-    const c = audio(); if (!c) return; const t0 = c.currentTime, p = P.reel;
-    const span = dur || p.dur, n = Math.max(3, Math.round(p.clicks));
-    for (let i = 0; i < n; i++) {
-      const k = i / n;
-      hiss(c, t0 + Math.pow(k, p.ease) * span, p.clickDur, p.gain * (1 - k * 0.55), "highpass", p.hp, p.hp, 0.7);
-    }
+    const c = audio(); if (!c) return; const p = P.reel;
+    ratchet(c, c.currentTime, p.clicks, dur || p.dur, p.ease, p.gain, p.hp, p.clickDur);
   },
   land(rare) {                                // the payoff
     const c = audio(); if (!c) return; const t = c.currentTime, p = P.land;
@@ -356,6 +366,18 @@ export const SFX = {
     const c = audio(); if (!c) return; const t = c.currentTime, p = P.sparkle;
     [p.f0, p.f0 * 1.335, p.f0 * 2].forEach((f, i) =>
       bleep(c, t + i * p.step, "triangle", f, f * p.rise, p.dur, p.gain));
+  },
+  lunge() {                                   // something far too big takes the bait
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.lunge;
+    bleep(c, t, "sine", p.f0, p.f1, p.dur, p.gain);
+    hiss(c, t, p.rumbleDur, p.rumbleGain, "lowpass", p.lo, p.hi, 0.7);
+    bleep(c, t + 0.1, "sawtooth", p.strainF0, p.strainF1, p.strainDur, p.strainGain);   // the line singing
+  },
+  snap() {                                    // ...and the line parts; the reel freewheels
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.snap;
+    hiss(c, t, p.crackDur, p.crackGain, "highpass", p.crackHp, p.crackHp, 0.7);
+    bleep(c, t, "triangle", p.twangF0, p.twangF1, p.twangDur, p.twangGain);
+    ratchet(c, t + 0.05, p.clicks, p.spinDur, p.spinEase, p.spinGain, P.reel.hp, P.reel.clickDur);
   },
   tick() {
     const c = audio(); if (!c) return; const t = c.currentTime, p = P.tick;

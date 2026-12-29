@@ -13,6 +13,8 @@ const CUES = [
   ["land", "The payoff. Square arpeggio doubled an octave down in sine; extra notes when rare."],
   ["sparkle", "Only on a species you have never seen. Three rising triangles."],
   ["tick", "UI. Opening the dex, toggling sound."],
+  ["lunge", "October: something enormous takes the bait. Falling sub thud, lowpassed rumble, the line straining."],
+  ["snap", "October: the line parts. Highpassed crack, a falling triangle twang, the reel freewheeling."],
   ["voice", "Animalese. One continuous throat for the whole line — three formants gliding between the vowels of the letters' English names, syllables cut into it by the envelope."],
 ];
 
