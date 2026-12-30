@@ -18,6 +18,14 @@ import { P as SND, speak, beats, isOn, setOn, audio, sfx } from "./sfx.js";
 import { kinOf, classOf, genusOf, cohortOf } from "./taxonomy.mjs";
 import { colourTree, shadeHSL } from "./lineage.mjs";
 import { scanFolder, folderFromList } from "./scan.mjs";
+import { fmtBytes, fmtCount, relAge } from "./format.mjs";
+import { kit } from "./kit.mjs";
+import { DIVE_LIGHT, diveLightUniforms } from "./dive-light.mjs";
+import { findProjects, castOf, recall, remember, discover, stationSpots,
+  greeting, declined, reveal, parting, smalltalk } from "./residents.mjs";
+import { startDive, stepDive, releaseDive } from "./guided-dive.mjs";
+import { createStations } from "./stations.mjs";
+import { setUnderwaterHush } from "./underwater-audio.mjs";
 import { HALLOWEEN, halloween, eve, inSeason, markSeason } from "./season.js";
 
 export function initOcean(root, options = {}) {
@@ -130,13 +138,6 @@ function fnv1a(s, seed) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i) & 255; h = Math.imul(h, 0x01000193); }
   return h >>> 0;
 }
-function fmtBytes(n) {
-  if (n < 1024) return n + " B";
-  const u = ["KB", "MB", "GB", "TB"]; let i = -1, v = n;
-  while (v >= 1024 && i < 3) { v /= 1024; i++; }
-  return (v < 10 ? v.toFixed(1) : Math.round(v)) + " " + u[i];
-}
-const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
 
 /* ============================================================ families
    Colour is the one channel readable across the whole ocean at any distance.
@@ -235,6 +236,9 @@ const SPEC = [
   /* zero bytes: .gitkeep, touch, a failed download. Ghost Minnows. */
   { path: "Code/atlas/.cache", n: 240, fam: "code", size: [0, 0], age: [0, 900], mode: "trickle" },
 ];
+/* where the demo drive's projects begin. A real folder says so itself, with a
+   .git or a manifest; these files have neither */
+const DEMO_REPOS = ["Code/filetofish", "Code/atlas", "Code/old-blog", "Movies", "Music/Library", "Archives"];
 const DEMO_EXT = {
   image: ["heic", "jpg", "png", "webp"], video: ["mov", "mp4", "mkv"],
   audio: ["m4a", "wav", "flac"], code: ["ts", "js", "json", "map"],
@@ -288,18 +292,22 @@ function buildDemo() {
 const canPick = typeof window.showDirectoryPicker === "function";
 
 async function scanHandle(root, onProgress) {
-  const found = await scanFolder(root, { max: MAX_FILES, onProgress });
-  return found.map(({ name, path, dir, file }) => makeRecord(name, path, file.size, file.lastModified, dir));
+  const repos = [];
+  const found = await scanFolder(root, { max: MAX_FILES, onProgress, onRepo: path => repos.push(path) });
+  const files = found.map(({ name, path, dir, file }) => makeRecord(name, path, file.size, file.lastModified, dir));
+  return { files, repos };
 }
 
 async function scanFileList(list, onProgress) {
-  const root = folderFromList(list);
-  const found = await scanFolder(root, { max: MAX_FILES, onProgress });
-  return found.map(({ name, path, file }) => {
-    const rec = makeRecord(name, path ? root.name + "/" + path : root.name, file.size, file.lastModified, null);
+  const root = folderFromList(list), repos = [];
+  const under = path => path ? root.name + "/" + path : root.name;
+  const found = await scanFolder(root, { max: MAX_FILES, onProgress, onRepo: path => repos.push(under(path)) });
+  const files = found.map(({ name, path, file }) => {
+    const rec = makeRecord(name, under(path), file.size, file.lastModified, null);
     rec.file = file;             // no handle here, but the file itself can still be read
     return rec;
   });
+  return { files, repos };
 }
 
 /* ============================================================ places
@@ -307,7 +315,9 @@ async function scanFileList(list, onProgress) {
       own is a hallway, not a room. Collapse the chain.
    2. MASS THRESHOLD -- a folder under 2% of its parent is furniture, not a
       place. Its files just live in the parent.
-   Without these you get one node per directory and the ocean is confetti. */
+   Without these you get one node per directory and the ocean is confetti.
+   3. A PROJECT IS ALWAYS A PLACE -- however small. Somebody lives there, and
+      they have to have a there. */
 const MIN_SHARE = 0.02;
 const MIN_FILES = 24;
 
@@ -331,16 +341,26 @@ function buildTree(files) {
   return root;
 }
 
+/* flag the folders that are projects, and every folder on the way to one */
+function markProjects(root, projects) {
+  for (const p of projects) {
+    let node = root;
+    root.leads = true;
+    if (p.path) for (const seg of p.path.split("/")) { node = node.children.get(seg); node.leads = true; }
+    node.project = true;
+  }
+}
+
 function toPlaces(node) {
   let cur = node, label = node.name;
-  while (cur.files.length === 0 && cur.children.size === 1) {
+  while (!cur.project && cur.files.length === 0 && cur.children.size === 1) {
     const only = cur.children.values().next().value;
     label = label ? label + "/" + only.seg : only.seg;
     cur = only;
   }
   const place = { name: label, files: cur.files.slice(), kids: [], count: cur.count };
   for (const c of cur.children.values()) {
-    if (c.count < MIN_FILES || c.count / cur.count < MIN_SHARE) {
+    if (!c.leads && (c.count < MIN_FILES || c.count / cur.count < MIN_SHARE)) {
       const drain = n => { place.files.push(...n.files); for (const g of n.children.values()) drain(g); };
       drain(c);
     } else place.kids.push(toPlaces(c));
@@ -999,6 +1019,7 @@ void main(){
 const FISH_FS = `
 precision highp float;
 uniform vec3 uWater; uniform float uFog, uTime, uFogBig, uGlow, uDark;
+${DIVE_LIGHT}
 varying vec3 vN, vC, vO, vW; varying vec2 vPat; varying float vFog, vPart, vBig, vLod, vGlow;
 float b2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float h31(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
@@ -1040,8 +1061,11 @@ void main(){
     else if (vPat.x > 2.5 && vPat.x < 3.5) alb = mix(alb, mk, 1.0 - step(0.055, abs(q.y + 0.015)));
     float k = dot(N, normalize(vec3(0.15, 0.95, 0.28))) * 0.5 + 0.5;
     float band = floor(clamp(k, 0.0, 0.999) * 4.0) / 3.0;  // the same hard lamp as the main app
-    col = alb * (0.30 + 0.85 * band);
+    /* a diver's light comes from where the diver is, so it gets its own bands */
+    float facing = floor(clamp(abs(dot(N, normalize(uLampPos - vW))), 0.0, 0.999) * 4.0) / 3.0;
+    col = alb * ((0.30 + 0.85 * band) * ambient() + (0.35 + 0.75 * facing) * diveLight(vW));
   }
+  if (vPart > 0.5 && vPart < 2.5) col *= min(vec3(1.0), ambient() + diveLight(vW));
   /* October: what lives where the light has died carries its own. How much
      each part burns is the archetype's (vGlow), how hard is the season's
      (uGlow, 0 the rest of the year), and it only comes up as the water round
@@ -1123,12 +1147,12 @@ void main(){
 }`;
 const PT_FS = `
 precision mediump float;
-varying vec3 vC; varying float vA;
+uniform float uHush; varying vec3 vC; varying float vA;
 void main(){
   vec2 q = gl_PointCoord - 0.5;
   float m = 1.0 - smoothstep(0.30, 0.5, length(q));
   if (m * vA < 0.02) discard;
-  gl_FragColor = vec4(vC, m * vA);
+  gl_FragColor = vec4(vC, m * vA * (1.0 - uHush));
 }`;
 
 const HAZE_VS = `
@@ -1145,11 +1169,11 @@ void main(){
 }`;
 const HAZE_FS = `
 precision mediump float;
-varying vec3 vC; varying float vA;
+uniform float uHush; varying vec3 vC; varying float vA;
 void main(){
   vec2 q = gl_PointCoord - 0.5;
   float m = 1.0 - smoothstep(0.0, 0.5, length(q));
-  gl_FragColor = vec4(vC, m * m * vA * 0.46);
+  gl_FragColor = vec4(vC, m * m * vA * 0.46 * (1.0 - uHush));
 }`;
 
 const SNOW_VS = `
@@ -1163,11 +1187,11 @@ void main(){
   vA = (1.0 - smoothstep(4.0, 70.0, d)) * 0.5;
 }`;
 const SNOW_FS = `
-precision mediump float; varying float vA;
+precision mediump float; uniform float uHush; varying float vA;
 void main(){
   vec2 q = gl_PointCoord - 0.5;
   if (length(q) > 0.5) discard;
-  gl_FragColor = vec4(0.86, 0.94, 0.97, vA);
+  gl_FragColor = vec4(0.86, 0.94, 0.97, vA * (1.0 - 0.9 * uHush));
 }`;
 
 const SURF_VS = `varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`;
@@ -1192,13 +1216,13 @@ void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position,1.0); vW = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp; }`;
 const RAY_FS = `
 precision mediump float;
-uniform float uTime, uSeed; varying vec2 vUv; varying vec3 vW;
+uniform float uTime, uSeed, uHush; varying vec2 vUv; varying vec3 vW;
 void main(){
   float body = smoothstep(0.0, 0.35, vUv.x) * (1.0 - smoothstep(0.62, 1.0, vUv.x));
   float fall = 1.0 - smoothstep(0.0, 0.9, vUv.y);
   float flick = 0.72 + 0.28 * sin(uTime * 0.6 + uSeed + vUv.x * 7.0);
   float near = 1.0 - smoothstep(700.0, 2800.0, length(vW.xz - cameraPosition.xz));
-  gl_FragColor = vec4(0.66, 0.88, 0.96, body * fall * flick * near * 0.13);
+  gl_FragColor = vec4(0.66, 0.88, 0.96, body * fall * flick * near * 0.13 * (1.0 - uHush));
 }`;
 
 /* --- the one thing in the ocean that is not a file ----------------------
@@ -1221,6 +1245,7 @@ void main(){
 const GUIDE_FS = `
 precision highp float;
 uniform vec3 uWater; uniform float uFog, uTime, uFade, uDeck;
+${DIVE_LIGHT}
 varying vec3 vN, vW; varying float vPart;
 void main(){
   vec3 alb; float unlit = 0.0, glow = 0.0;
@@ -1250,6 +1275,7 @@ void main(){
     float band = floor(clamp(k, 0.0, 0.999) * 3.0) / 2.0;
     col = alb * (0.74 + 0.34 * band);
   }
+  if (glow < 0.5) col *= ambient() + diveLight(vW);
   float f = clamp(1.0 - exp(-length(cameraPosition - vW) * uFog), 0.0, 1.0);
   col = mix(col, uWater, f * mix(0.5, 0.08, glow));
   float vis = (1.0 - f * (1.0 - glow * 0.7)) * uFade;
@@ -1277,12 +1303,14 @@ const waterAt = y => WATER_TOP.clone().lerp(WATER_DEEP,
   Math.pow(clamp(-y / (DEPTH * TUNE.darkAt), 0, 1), 0.92));
 const water = new Color();
 
+/* a researcher's lamp, and how dark they have made it: see dive-light.mjs */
+const night = diveLightUniforms();
 const fishMat = new ShaderMaterial({
   vertexShader: FISH_VS, fragmentShader: FISH_FS,
   uniforms: {
     uWater: { value: water }, uFog: { value: TUNE.fogNear },
     uFogBig: { value: TUNE.fogBig }, uTime: { value: 0 },
-    uGlow: { value: TUNE.glow }, uDark: { value: DEPTH * TUNE.darkAt },
+    uGlow: { value: TUNE.glow }, uDark: { value: DEPTH * TUNE.darkAt }, ...night,
   },
   side: DoubleSide,
 });
@@ -1336,17 +1364,17 @@ const pointMat = new ShaderMaterial({
     uH: { value: 800 }, uPx: { value: 1 },
     uNear: { value: TUNE.pointNear }, uFar: { value: TUNE.pointFar }, uTime: { value: 0 },
     uMeshFar: { value: TUNE.meshFar }, uMeshFarBig: { value: TUNE.meshFarBig },
-    uBigFrom: { value: TUNE.bigFrom }, uCut: { value: 0 }, uCutBig: { value: 0 },
+    uBigFrom: { value: TUNE.bigFrom }, uCut: { value: 0 }, uCutBig: { value: 0 }, uHush: night.uHush,
   },
 });
 const hazeMat = new ShaderMaterial({
   vertexShader: HAZE_VS, fragmentShader: HAZE_FS, transparent: true,
   depthWrite: false, blending: AdditiveBlending,
-  uniforms: { uH: { value: 800 }, uPx: { value: 1 }, uFrom: { value: TUNE.hazeFrom } },
+  uniforms: { uH: { value: 800 }, uPx: { value: 1 }, uFrom: { value: TUNE.hazeFrom }, uHush: night.uHush },
 });
 const snowMat = new ShaderMaterial({
   vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false,
-  uniforms: { uH: { value: 800 }, uPx: { value: 1 } },
+  uniforms: { uH: { value: 800 }, uPx: { value: 1 }, uHush: night.uHush },
 });
 
 /* --- marine snow: the cheapest possible sense of scale and motion -------- */
@@ -1517,7 +1545,7 @@ const rayMats = [];
     const m = new ShaderMaterial({
       vertexShader: RAY_VS, fragmentShader: RAY_FS, transparent: true, depthWrite: false,
       blending: AdditiveBlending, side: DoubleSide,
-      uniforms: { uTime: { value: 0 }, uSeed: { value: r() * 10 } },
+      uniforms: { uTime: { value: 0 }, uSeed: { value: r() * 10 }, uHush: night.uHush },
     });
     const q = new Mesh(new PlaneGeometry(w, h, 1, 1), m);
     const th = r() * TAU, rad = r() * 700;
@@ -1603,6 +1631,7 @@ bool inHole(vec2 p){ return all(greaterThan(p, uHole.xy)) && all(lessThan(p, uHo
 const SEABED_FS = `
 precision highp float;
 uniform vec3 uWater; uniform float uFog, uDepth;
+${DIVE_LIGHT}
 varying vec3 vW;
 ${SEABED_HOLE}
 void main(){
@@ -1615,7 +1644,7 @@ void main(){
   float k = dot(N, normalize(vec3(0.15, 0.95, 0.28))) * 0.5 + 0.5;
   float band = floor(clamp(k, 0.0, 0.999) * 4.0) / 3.0;   // the fish's hard lamp
   /* the bottom of the trench gets less of the lamp than its rim */
-  vec3 col = alb * (0.30 + 0.85 * band) * mix(1.0, 0.5, clamp(-vW.y / uDepth, 0.0, 1.0));
+  vec3 col = alb * ((0.30 + 0.85 * band) * mix(1.0, 0.5, clamp(-vW.y / uDepth, 0.0, 1.0)) * ambient() + diveLight(vW));
   /* no dither: the grain is how you tell an animal from the scenery, and a
      whole wall of it is a screen door */
   float f = 1.0 - exp(-length(cameraPosition - vW) * uFog);
@@ -1631,7 +1660,7 @@ varying vec3 vW;
 ${SEABED_HOLE}
 void main(){ if (inHole(vW.xz)) discard; gl_FragColor = vec4(0.0); }`;
 const seabedU = {
-  uWater: { value: water }, uFog: { value: TUNE.fogDeep }, uDepth: { value: TUNE.depth },
+  uWater: { value: water }, uFog: { value: TUNE.fogDeep }, uDepth: { value: TUNE.depth }, ...night,
 };
 const seabedIndex = [];
 for (let j = 0; j < SEABED_M; j++) for (let i = 0; i < SEABED_M; i++) {
@@ -1714,80 +1743,11 @@ function placeSeabed(x, z) {
 const FUR = 0, CREAM = 1, WHITE = 2, INK = 3, LAMP = 4, PLANK = 5, POST = 6, BLUSH = 7;
 const SUIT = 8, SKIN = 9, HAIR = 10, GLASS = 11, CORAL = 12;
 
-function kit() {
-  const v = [], p = [];
-  const tri = (a, b, c, k) => {
-    v.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    p.push(k, k, k);
-  };
-  const quad = (a, b, c, d, k) => { tri(a, b, c, k); tri(a, c, d, k); };
-  const K = {
-    box(x, y, z, w, h, d, k) {
-      const X = w / 2, Y = h / 2, Z = d / 2;
-      const c = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
-                 [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]
-        .map(q => [x + q[0] * X, y + q[1] * Y, z + q[2] * Z]);
-      for (const f of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6],
-                       [0, 4, 7, 3], [3, 7, 6, 2], [4, 0, 1, 5]])
-        quad(c[f[0]], c[f[1]], c[f[2]], c[f[3]], k);
-      return K;
-    },
-    /* a coarse UV sphere -- everything soft on him is one of these squashed */
-    ball(x, y, z, rx, ry, rz, k, seg, ring) {
-      const S = seg || 8, R = ring || 5;
-      const at = (i, j) => {
-        const ph = (j / R) * Math.PI, th = (i / S) * TAU, s = Math.sin(ph);
-        return [x + rx * s * Math.cos(th), y + ry * Math.cos(ph), z + rz * s * Math.sin(th)];
-      };
-      for (let j = 0; j < R; j++) for (let i = 0; i < S; i++) {
-        const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
-        if (j === 0) tri(a, c, d, k);                 // the poles are fans
-        else if (j === R - 1) tri(a, b, c, k);
-        else quad(a, b, c, d, k);
-      }
-      return K;
-    },
-    /* a tapered prism between two points: limbs, posts, rope, tail */
-    tube(a, b, r0, r1, k, seg) {
-      const S = seg || 6;
-      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const L = Math.hypot(d[0], d[1], d[2]) || 1;
-      const n = [d[0] / L, d[1] / L, d[2] / L];
-      const t = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-      const u = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
-      const ul = Math.hypot(u[0], u[1], u[2]) || 1;
-      u[0] /= ul; u[1] /= ul; u[2] /= ul;
-      const w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
-      const rim = (c, r, i) => {
-        const th = (i / S) * TAU, cs = Math.cos(th), sn = Math.sin(th);
-        return [c[0] + r * (u[0] * cs + w[0] * sn),
-                c[1] + r * (u[1] * cs + w[1] * sn),
-                c[2] + r * (u[2] * cs + w[2] * sn)];
-      };
-      for (let i = 0; i < S; i++) {
-        const p0 = rim(a, r0, i), p1 = rim(a, r0, i + 1);
-        const q0 = rim(b, r1, i), q1 = rim(b, r1, i + 1);
-        quad(p0, p1, q1, q0, k);
-        tri(a, p1, p0, k); tri(b, q0, q1, k);
-      }
-      return K;
-    },
-    geo() {
-      const g = new BufferGeometry();
-      g.setAttribute("position", new BufferAttribute(new Float32Array(v), 3));
-      g.setAttribute("part", new BufferAttribute(new Float32Array(p), 1));
-      g.computeVertexNormals();
-      return g;
-    },
-  };
-  return K;
-}
-
 const guideMat = new ShaderMaterial({
   vertexShader: GUIDE_VS, fragmentShader: GUIDE_FS,
   uniforms: {
     uWater: { value: water }, uFog: { value: TUNE.fogNear },
-    uTime: { value: 0 }, uFade: { value: 1 }, uDeck: { value: 0 },
+    uTime: { value: 0 }, uFade: { value: 1 }, uDeck: { value: 0 }, ...night,
   },
   side: DoubleSide,
 });
@@ -1983,6 +1943,7 @@ function disposeWorld() {
   fishScene.remove(...world.insts);
   world.points.geometry.dispose();
   world.haze.geometry.dispose();
+  stations.clear();
   for (const m of world.insts) m.dispose();
   world = null;
 }
@@ -2009,7 +1970,8 @@ function lightPuff(haze, i) {
   g.position.needsUpdate = g.tint.needsUpdate = g.amt.needsUpdate = true;
 }
 
-function buildWorld(files, label, prefix = "") {
+function buildWorld(files, label, prefix = "", repos = [], memory = shelf) {
+  dropTour(); dismiss();
   disposeWorld();
 
   /* Fit the water column to the drive's own weight range, and the bleach to
@@ -2039,7 +2001,8 @@ function buildWorld(files, label, prefix = "") {
   AGE_HI = ages.length ? pct(ages, 0.99) : 3650;
   if (AGE_HI - AGE_LO < 0.02) AGE_HI = AGE_LO + 0.02;   // a folder written in one go
 
-  const tree = buildTree(files);
+  const tree = buildTree(files), projects = findProjects(files, { repos, label });
+  markProjects(tree, projects);
   const root = toPlaces(tree);
   let top = [];
   if (!HUE_BY_KIND) {
@@ -2191,7 +2154,7 @@ function buildWorld(files, label, prefix = "") {
   const reach = meshReach(maxScale);
 
   world = { files, places, points, haze, insts, grid, GRID, radius, bigs, reach,
-            cut: 0, cutBig: 0, cutT: 0, cutBigT: 0, prefix,
+            cut: 0, cutBig: 0, cutT: 0, cutBigT: 0, prefix, memory, folk: settle(projects),
             bytes: files.reduce((a, f) => a + f.size, 0) };
   net.clear(); syncNet();
   buildGauge();
@@ -2382,7 +2345,7 @@ function enterOceanAt(back, eye) {
 }
 function returnToDock() {
   if (phase === "jump" || isBlocked()) { clearInput(); return false; }
-  clearInput(); jump = null;
+  clearInput(); jump = null; dropTour();
   stageDock();
   return true;
 }
@@ -2415,6 +2378,11 @@ function syncAction() {
   if (phase === "dock" && !talkMode) {
     if (!embedded && atDockEdge()) label = "jump in";
     else if (nearKelp()) label = introSeen ? "talk to kelp" : "say hello to kelp";
+  } else if (tour) {
+    if (!talkMode) label = "swim off on your own";
+  } else if (phase === "ocean" && !talkMode && hailed >= 0) {
+    const { who, project } = world.folk[hailed];
+    label = "talk to "; what = who.name; where = `${who.title} \u00b7 ${project.name}`;
   } else if (phase === "ocean" && !talkMode && aimed && !aimed.dead) {
     /* the same verb kelp gets, and then the file itself. Embedded, this button
        is the only thing on screen that says what you are looking at: the
@@ -2426,7 +2394,7 @@ function syncAction() {
      a fish in the crosshair, or Kelp in it. Near him but aimed past him, the
      click belongs to the rod. */
   const click = !!label && looking() &&
-    (phase === "ocean" ? embedded : kelpAimed && label !== "jump in");
+    (phase === "ocean" ? embedded && !tour : kelpAimed && label !== "jump in");
   const key = label + where + what + (click ? "+" : "");
   if (key === actionLabel) return;
   actionLabel = key;
@@ -2447,7 +2415,8 @@ function greetKelp() {
 }
 function dockAction() {
   if (isBlocked()) return;
-  if (phase === "ocean") { talkToFish(); return; }
+  if (tour) { breakOff(); return; }
+  if (phase === "ocean") { talk(); return; }
   if (!embedded && atDockEdge()) { beginJump(); return; }
   greetKelp();
 }
@@ -2554,22 +2523,24 @@ addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   const repeated = e.repeat || down.has(k);
   down.add(k);
-  if (!embedded && e.key === "Escape") { if (talkMode === "fish") closeTalk(); closeHaul(); return; }
+  if (!embedded && e.key === "Escape") { if (asking()) answer(false); else if (paged()) closeTalk(); closeHaul(); return; }
   if (ownsKeys(e)) return;
   if (embedded) {
     if (options.isBlocked?.()) { clearInput(); return; }
     if (talkMode) {
-      if (!repeated && (e.code === "Space" || k === "enter" || k === "e")) {
-        e.preventDefault(); advance();
+      if (!repeated && asking() && (k === "escape" || k === "q")) answer(false);
+      else if (!repeated && (e.code === "Space" || k === "enter" || k === "e")) {
+        e.preventDefault(); if (asking()) answer(true); else advance();
       }
       clearInput(); return;
     }
     if (isBlocked()) { clearInput(); return; }
     if (e.code === "Space" || /^Arrow/.test(e.code)) e.preventDefault();
+    if (tour) { if (!repeated) tourKey(k); return; }
     if (!repeated) {
       if (e.code === "Space") beginJump();
       if (k === "q" && phase === "ocean") returnToDock();
-      if (k === "e") { if (phase === "ocean") talkToFish(); else greetKelp(); }
+      if (k === "e") { if (phase === "ocean") talk(); else greetKelp(); }
       if (k === "f" && phase === "dock") options.onCast?.();
     }
     if (!repeated && !isBlocked()) keys.add(k);
@@ -2579,10 +2550,12 @@ addEventListener("keydown", e => {
   if (!$("#haul").hidden || !$("#confirm").hidden) return;
   if (e.code === "Space" || /^Arrow/.test(e.code)) e.preventDefault();
   if (talkMode && (e.code === "Space" || e.key === "Enter" ||
-      (k === "e" && (phase === "dock" || talkMode === "fish")))) {
-    if (!repeated) advance(); return;
+      (k === "e" && (phase === "dock" || paged())))) {
+    if (!repeated) { if (asking()) answer(true); else advance(); }
+    return;
   }
   if (isBlocked()) { clearInput(); return; }
+  if (tour) { if (!repeated) tourKey(k); return; }
   if (!repeated) keys.add(k);
   if (!repeated && k === "q") { returnToDock(); return; }
   if (phase === "dock") { if (!repeated && k === "e") dockAction(); return; }
@@ -2592,7 +2565,7 @@ addEventListener("keydown", e => {
     if (aimed && !aimed.dead) glideTo(aimed); else kick();
   }
   if (!repeated && k === "f") toKelp();
-  if (!repeated && k === "e") talkToFish();
+  if (!repeated && k === "e") talk();
 });
 addEventListener("keyup", e => {
   const k = e.key.toLowerCase(); keys.delete(k); down.delete(k);
@@ -2610,12 +2583,13 @@ document.addEventListener("visibilitychange", () => {
 let lockPress = false;
 const looking = () => root.pointerLockElement === canvas;
 function clickAt(e) {
+  if (tour) return;                         // following someone, hands off
   if (nearKelp() && hitKelp(e)) greetKelp(); // character clicks never jump
   /* on the dock a held cursor's click is the rod. A free cursor's click is
      not: it is either asking for the cursor or pressing a button. */
   else if (phase !== "ocean") { if (!e && phase === "dock") options.onCast?.(); }
   /* the game has no net: a fish you touch says who it is, and offers itself */
-  else if (embedded) talkToFish(e ? tapFish(e) : aimed);
+  else if (embedded) talk(e ? tapFish(e) : aimed);
   else toggleNet();
 }
 function takeCursor() {
@@ -2766,6 +2740,8 @@ function rebuildNear() {
   nearSet = keep(big, Math.max(world.cutBig, world.cutBigT))
     .concat(keep(cand, Math.max(world.cut, world.cutT)))
     .slice(0, CAP * 2).map(c => c[1]);
+  /* what you are being shown is drawn whatever the budget says, and first */
+  if (stars.length) nearSet = stars.concat(nearSet.filter(f => !f.star));
 }
 /* shrinking is quick, because arriving in a crowd must not run over budget
    for long; growing is capped at about 2.5x a second, because leaving one
@@ -2971,16 +2947,6 @@ function fishName(f) {
   return PRE[(f.hash >>> 13) % PRE.length] + " " + nounOf(f);
 }
 
-const ago = (n, w) => n + " " + w + (n === 1 ? "" : "s") + " ago";
-function relAge(days) {
-  if (days < 0.0007) return "just now";
-  if (days < 0.042) return ago(Math.max(1, Math.round(days * 1440)), "min");
-  if (days < 1) return ago(Math.max(1, Math.round(days * 24)), "hour");
-  if (days < 2) return "yesterday";
-  if (days < 30) return ago(Math.round(days), "day");
-  if (days < 365) return ago(Math.max(1, Math.round(days / 30)), "month");
-  return ago(Math.max(1, Math.round(days / 365)), "year");
-}
 let sayUntil = 0;
 function say(msg) { elPlaceS.textContent = msg; sayUntil = performance.now() + 2600; }
 
@@ -3016,6 +2982,7 @@ const TIPS = said([
   "the pale ones are the ones you haven't touched in years.",
   "if you want the big stuff, just keep going down.",
   "if you get lost, press f and come back up to me.",
+  "see a little amber light, down in the dark? somebody lives by it. go and say hello.",
   { season: HALLOWEEN, say: "those lights in the deep are only eyes. heavy files, keeping watch." },
   { season: HALLOWEEN, say: "dark comes early in october. the files don't mind. i mind a little." },
   { season: HALLOWEEN,
@@ -3033,7 +3000,12 @@ let line = "", cursor = 0, shown = -1, lineDone = true, voice = null, charge = 0
 let lineIdx = 0, closeAt = 0, waveUntil = 0, lastChat = 0;
 let pages = [], voiceOpt = undefined;    // a fish's lines, and its own voice
 let talkFish = null;                      // who is talking, aimed or tapped
-const elCatch = $("#talk-catch");
+const elCatch = $("#talk-catch"), elLead = $("#talk-lead");
+/* a fish and a researcher both talk in pages. A researcher's last one can be a
+   question, and `reply` is who hears the answer */
+const paged = () => talkMode === "fish" || talkMode === "resident";
+let reply = null, whenSaid = null;
+const asking = () => !!reply && lineDone && lineIdx === pages.length - 1;
 
 /* the intro holds the camera still: drifting away from someone mid-sentence
    is the one thing a conversation cannot survive */
@@ -3057,8 +3029,9 @@ function endLine(cut) {
   cursor = line.length; lineDone = true; renderLine();
   if (cut && voice) { voice.stop(); voice = null; }
   if (talkMode === "chat") closeAt = performance.now() + 3200;
-  else if (talkMode === "fish") {
+  else if (paged()) {
     if (lineIdx < pages.length - 1) elMore.hidden = false;
+    else if (reply) elLead.hidden = false;
     else closeAt = performance.now() + 4500;
   } else if (lineIdx >= LINES.length - 1) {
     elChoice.hidden = false;
@@ -3080,15 +3053,15 @@ function advance() {
     return;
   }
   if (talkMode === "chat") { closeTalk(); return; }
-  if (talkMode === "fish") {
-    if (lineIdx < pages.length - 1) startLine(pages[++lineIdx]); else closeTalk();
+  if (paged()) {
+    if (lineIdx < pages.length - 1) startLine(pages[++lineIdx]); else if (!reply) closeTalk();
     return;
   }
   if (lineIdx < LINES.length - 1) { lineIdx++; startLine(LINES[lineIdx]); }
 }
 function closeTalk() {
-  talkMode = null; talkFish = null;
-  elIntro.hidden = true; elCatch.hidden = true;
+  talkMode = null; talkFish = null; reply = null;
+  elIntro.hidden = true; elCatch.hidden = true; elLead.hidden = true;
   body.classList.remove("talking", "chatting", "fishtalk");
   if (voice) { voice.stop(); voice = null; }
   if (voiceOpt) {                      // hand the nameplate back to kelp
@@ -3098,6 +3071,8 @@ function closeTalk() {
   }
   lineDone = true; closeAt = 0;
   lastChat = performance.now();
+  const said = whenSaid; whenSaid = null;
+  said?.();
 }
 /* the framing: he has to clear the dialogue box, so a narrow window is
    answered by standing further back rather than by cropping him */
@@ -3244,6 +3219,203 @@ addEventListener("pointerdown", e => {
   if (embedded && !e.composedPath().includes(root)) return;
   advance();
 });
+
+/* ============================================================ the residents
+   Every project has a researcher living beside it. Who they are, what they
+   have found and every word they say is residents.mjs; how a dive with them is
+   paced is guided-dive.mjs; the lantern, the station and the drawn diver are
+   stations.mjs. This is only where they meet the water.
+
+   What one of them remembers of your last visit is kept in this browser and
+   nowhere else. The demo drive is nobody's, so nobody there remembers it. */
+const shelf = (() => { try { return window.localStorage || null; } catch (e) { return null; } })();
+const stations = createStations({ fishScene, waterScene: scene, floor: A_FLOOR, reducedMotion,
+  uniforms: { uWater: { value: water }, uFog: fishMat.uniforms.uFog, uTime: guideMat.uniforms.uTime, ...night } });
+
+/* move everyone in, once the fish are where they are going to be */
+function settle(projects) {
+  const cast = castOf(projects), spots = stationSpots(projects, { groundAt, ceiling: -8 });
+  const folk = projects.map((project, i) => ({ who: cast[i], project, at: spots[i], find: null, visits: 0 }));
+  stations.set(folk.map(({ who, project, at }) => ({ ...at, look: who.look, kind: mostly(project.files) })));
+  return folk;
+}
+/* what a project is mostly made of, which is what its researcher works with */
+function mostly(files) {
+  const n = {};
+  for (const f of files) n[f.fam] = (n[f.fam] || 0) + 1;
+  return Object.keys(n).reduce((a, k) => n[k] > n[a] ? k : a);
+}
+
+/* the researcher you could speak to from here: close by, and in front of you */
+const HAIL = 17;
+let hailed = -1;
+const toDiver = new Vector3();
+function hail() {
+  if (phase !== "ocean" || !world || tour) return -1;
+  const i = stations.near(cam.pos.x, cam.pos.y, cam.pos.z, HAIL);
+  if (i < 0) return -1;
+  toDiver.copy(stations.diverAt(i)).sub(camera.position).normalize();
+  return toDiver.dot(forwardOf(cam.yaw, cam.pitch)) > 0.75 ? i : -1;
+}
+/* whoever is in front of you: a person before a fish */
+function talk(f = aimed) {
+  if (hailed >= 0) meet(hailed); else talkToFish(f);
+}
+
+let host = -1;                    // whose station you are talking at
+function speakAs({ who }, lines, { ask = null, then = null } = {}) {
+  pages = lines; lineIdx = 0; reply = ask; whenSaid = then;
+  voiceOpt = { pitch: who.voice.pitch };
+  elWhoN.textContent = who.name.toLowerCase(); elWhoS.textContent = who.title;
+  elWho.style.background = "";
+  talkMode = "resident";
+  body.classList.add("chatting", "fishtalk");
+  elIntro.hidden = false;
+  startLine(pages[0]);
+}
+function meet(i) {
+  if (talkMode || !world || tour) return;
+  const them = world.folk[i], { who, project } = them;
+  clearInput();
+  host = i;
+  /* what is new is worked out once, at the first hello, and then remembered:
+     talk to them twice in one dive and nothing has happened since */
+  const first = !them.visits++;
+  let news = null;
+  if (first && world.memory) {
+    news = recall(world.memory, project, Date.now());
+    try { remember(world.memory, project, Date.now()); }
+    catch (e) { console.warn(`${who.name} could not write today down`, e); }   // storage full or refused
+  }
+  if (!them.find || them.find.lead.dead) them.find = discover(project, news);
+  /* every fish they looked after has been let go for good */
+  if (!them.find) { speakAs(them, [`it's only me in ${project.name} now. i'll keep the lamp lit.`]); return; }
+  speakAs(them, first ? greeting(who, project, news, them.find)
+    : smalltalk(who, project, them.find, them.visits - 2), { ask: yes => {
+    if (yes) beginTour(i); else speakAs(them, declined(who, project, them.find));
+  } });
+}
+function answer(yes) {
+  const ask = reply;
+  closeTalk();
+  ask(yes);
+}
+for (const [id, yes] of [["#lead-yes", true], ["#lead-no", false]])
+  $(id).addEventListener("click", e => { e.stopPropagation(); if (asking()) answer(yes); });
+
+/* --- being shown something ------------------------------------------------ */
+let tour = null;                  // { i, dive, find, size, at, told }
+/* where a discovery is right now. One animal is wherever it has swum to; a
+   swarm is the middle of itself, in the folder where it is thickest */
+const thick = ({ files, lead }) => files.filter(f => !f.dead && f.path === lead.path);
+function findAt(find, out) {
+  if (find.kind !== "swarm") return swimAt(find.lead, schoolPhase(find.lead), out);
+  const shoal = thick(find);
+  out.set(0, 0, 0);
+  for (const f of shoal) { out.x += f.x; out.y += f.y; out.z += f.z; }
+  return out.divideScalar(shoal.length);
+}
+function findSize(find, at) {
+  const { kind, lead } = find, own = lead.scale * ARCH[lead.arch].stretch;
+  if (kind === "family") return Math.max(2.5, own * 1.5);
+  if (kind !== "swarm") return own;
+  /* the middle half of the swarm: its stragglers are not what you came to see */
+  const reach = thick(find).map(f => Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z)).sort((a, b) => a - b);
+  return clamp(reach[reach.length >> 1], 3, 16);
+}
+function beginTour(i) {
+  const { find } = world.folk[i], at = findAt(find, new Vector3());
+  const size = findSize(find, at);
+  host = i;
+  tour = { i, find, at, told: false, breath: 0, frame: null, dive: startDive({
+    kind: find.kind, from: stations.diverAt(i), player: cam.pos, target: at, size,
+    groundAt, reducedMotion }) };
+  cast(find, at);
+  glide = null;
+  say("follow the light");
+}
+/* The fish you were brought to see. The mesh budget goes to whoever is nearest,
+   and in a crowded sea that leaves a small discovery as a dot in the dark, so
+   while a dive is on they are exempt: `starlit` fades them in over the swim
+   down and out again after, and their dots stand aside meanwhile. */
+const STARS = 400;
+let stars = [], starlit = 0;
+function cast(find, at) {
+  dismiss();
+  const far = f => Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z);
+  stars = (find.kind === "swarm" ? thick(find).sort((a, b) => far(a) - far(b))
+    : [find.lead, ...find.files.filter(f => f !== find.lead && !f.dead)]).slice(0, STARS);
+  for (const f of stars) { f.star = true; setState(f, 0); }
+  nearAt = 0;
+}
+function dismiss() {
+  for (const f of stars) { f.star = false; if (!f.dead) setState(f, f.netted ? 2 : 1); }
+  stars = []; starlit = 0; nearAt = 0;
+}
+function stepStars(dt) {
+  if (!stars.length) return;
+  starlit = clamp(starlit + (tour ? dt : -dt), 0, 1);
+  if (!tour && starlit === 0) dismiss();
+}
+/* the lights come back up on their own once there is no dive to hold them down */
+function dropTour() { tour = null; host = -1; }
+function breakOff() {
+  if (talkMode) closeTalk();
+  dropTour(); clearInput();
+}
+function tourKey(k) {
+  if (k === "q") returnToDock(); else if (k === "e" || k === "escape") breakOff();
+}
+function stepTour(dt) {
+  const { find, dive, i } = tour, them = world.folk[i];
+  if (find.kind !== "swarm") findAt(find, tour.at);
+  const f = tour.frame = stepDive(dive, dt, { target: tour.at, player: cam.pos });
+  for (const cue of f.cues) sfx(cue);
+  /* the trail you follow down: a breath or two a second, more when they are
+     working for it */
+  tour.breath += dt * (f.leader.pose === "swim" ? 4 : 1.2);
+  if (tour.breath >= 1 || f.cues.includes("bubbles")) {
+    tour.breath = 0;
+    stations.bubble(f.leader.x, f.leader.y + 1, f.leader.z);
+  }
+  if (dt > 0) cam.vel.set(f.follow.x - cam.pos.x, f.follow.y - cam.pos.y, f.follow.z - cam.pos.z).divideScalar(dt);
+  cam.pos.copy(f.follow); cam.depthT = f.follow.y;
+  /* they turn your head for you, but gently: you can still look about */
+  const pull = 1 - Math.exp(-dt * 2.4);
+  cam.yaw = cam.yawT += (nearestYaw(f.look.yaw, cam.yawT) - cam.yawT) * pull;
+  cam.pitch = cam.pitchT += (f.look.pitch - cam.pitchT) * pull;
+  night.uLampPos.value.set(f.leader.x, f.leader.y, f.leader.z);
+  night.uLampDir.value.set(f.aim.x - f.leader.x, f.aim.y - f.leader.y, f.aim.z - f.leader.z).normalize();
+  if (find.kind === "swarm" && f.flood > 0) {       // a swarm blooms from inside
+    night.uLampPos.value.copy(f.aim); night.uLampDir.value.set(0, 0, 0);
+  }
+  if (f.stage === "linger" && !tour.told) {
+    tour.told = true;
+    speakAs(them, reveal(them.who, them.project, find), { then: () => releaseDive(dive) });
+  }
+  if (f.stage === "done") {
+    dropTour(); clearInput();
+    host = i;                     // still theirs to talk with, wherever you both ended up
+    speakAs(them, parting(them.who, them.project, find));
+  }
+}
+/* the light follows the dive while there is one, and eases home when it ends */
+function stepNight(dt) {
+  const f = tour?.frame, k = f ? 1 : 1 - Math.exp(-dt * 1.8);
+  for (const [u, v] of [[night.uHush, f?.hush], [night.uLampPow, f?.lamp], [night.uFloodPow, f?.flood]]) {
+    u.value += ((v || 0) - u.value) * k;
+    if (!f && u.value < 0.002) u.value = 0;
+  }
+  setUnderwaterHush(night.uHush.value);
+}
+/* in conversation you turn to face them, a little to one side, or the back of
+   your own head is in the way */
+function faceHost(dt) {
+  const d = stations.diverAt(host), dx = d.x - cam.pos.x, dz = d.z - cam.pos.z, flat = Math.hypot(dx, dz);
+  const pull = 1 - Math.exp(-dt * 3.2), aside = Math.asin(Math.min(0.6, 4.2 / Math.max(1, flat)));
+  cam.yaw = cam.yawT += (nearestYaw(Math.atan2(-dx, -dz) + aside, cam.yawT) - cam.yawT) * pull;
+  cam.pitch = cam.pitchT += (clamp((d.y - cam.pos.y) / Math.max(6, flat) * 0.6, -0.4, 0.4) - cam.pitchT) * pull;
+}
 
 /* ============================================================ picking
    Analytic, not a raycast. Raycasting the instanced meshes does not work here:
@@ -3413,6 +3585,15 @@ function stepLurker(now) {
   lurker.material.uniforms.uTime.value = now;
 }
 
+/* A shared school clock keeps neighbours swimming together instead of slowly
+   dissolving into independent circles, and the arc a creature turns on is its
+   own body lengths across, so a leviathan's is very wide and very slow. */
+const schoolPhase = f => lifeTime * f.school.speed + f.school.phase + (f.phase - f.school.phase) * 0.15;
+function swimAt(f, ph, out) {
+  const yaw = ph * 0.42, orb = f.scale * f.orbit;
+  return out.set(f.x + Math.cos(yaw) * orb, f.y + Math.sin(ph * 1.7) * f.scale * f.bob, f.z + Math.sin(yaw) * orb);
+}
+
 /* ============================================================ loop */
 const dummy = new Object3D();
 const upload = (attr, n) => {
@@ -3506,6 +3687,10 @@ function frame(nowMs) {
   if (phase === "jump") {
     cam.vel.set(0, 0, 0);
     if (!blocked) stepJump(nowMs);
+  } else if (tour) {
+    /* led, not steered. The researcher's own lines do not stop the water, but
+       a panel of the shell's does */
+    if (!options.isBlocked?.()) stepTour(dt);
   } else {
     cam.vel.lerp(want, k);
     if (phase === "dock") {
@@ -3625,6 +3810,10 @@ function frame(nowMs) {
     }
   }
 
+  stepNight(dt);
+  stepStars(dt);
+  if (talkMode === "resident" && !tour && host >= 0) faceHost(dt);
+  hailed = hail();
   syncAction();
   if (embedded || !held()) updateChaseCamera(dt, false);
   camera.position.copy(cam.eye);
@@ -3634,7 +3823,7 @@ function frame(nowMs) {
   camera.updateMatrixWorld();
 
   const underwater = camera.position.y < 0.5;
-  water.copy(waterAt(cam.pos.y));
+  water.copy(waterAt(cam.pos.y)).multiplyScalar(1 - 0.95 * night.uHush.value);
   const fog = lerp(TUNE.fogNear, TUNE.fogDeep, clamp(-cam.pos.y / DEPTH, 0, 1));
   fishMat.uniforms.uFog.value = fog;
   fishMat.uniforms.uFogBig.value = TUNE.fogBig;
@@ -3676,12 +3865,16 @@ function frame(nowMs) {
     a.needsUpdate = true;
   }
   stepLurker(lifeTime);
+  if (world) {
+    stations.update({ camera, dt, t, visible: phase === "ocean", player: cam.pos,
+      leaderIndex: tour ? tour.i : -1, leader: tour?.frame?.leader,
+      talking: talkMode === "resident" ? host : -1,
+      mouth: lineDone || line[Math.floor(cursor)] === " " ? 0 : Math.sin(clamp(charge, 0, 1) * Math.PI) });
+  }
 
   /* --- the dithered actors ---------------------------------------------- */
-  if (guide.root.visible || player.root.visible) {
-    guideMat.uniforms.uTime.value = t;
-    guideMat.uniforms.uFog.value = fog;
-  }
+  guideMat.uniforms.uTime.value = t;
+  guideMat.uniforms.uFog.value = fog;
   if (guide.root.visible) {
     const underwater = phase === "ocean" || (phase === "jump" && jump && jump.splashed);
     if (underwater && !embedded) {
@@ -3726,10 +3919,10 @@ function frame(nowMs) {
     renderLine();
     if (cursor >= line.length) endLine(false);
   }
-  if ((talkMode === "chat" || talkMode === "fish") && lineDone && closeAt && nowMs > closeAt) closeTalk();
+  if ((talkMode === "chat" || paged()) && lineDone && closeAt && nowMs > closeAt) closeTalk();
   /* come back up to the raft and he has something to say, the way a villager
      does when you stand next to one */
-  if (!embedded && phase === "ocean" && world && !talkMode && guide.root.visible && nowMs - lastChat > 20000 &&
+  if (!embedded && phase === "ocean" && world && !talkMode && !tour && guide.root.visible && nowMs - lastChat > 20000 &&
       cam.pos.distanceTo(guide.root.position) < 15) {
     chat(TIPS[(Math.random() * TIPS.length) | 0]);
   }
@@ -3748,21 +3941,13 @@ function frame(nowMs) {
     for (const f of nearSet) {
       const d = Math.hypot(f.x - P.x, f.y - P.y, f.z - P.z);
       f.lod = meshLod(d, f, f.scale >= TUNE.bigFrom ? world.cutBig : world.cut);
+      if (f.star) f.lod = Math.max(f.lod, starlit);
       if (f.lod <= 0) continue;
       const mesh = world.insts[f.arch];
       const i = counts[f.arch];
       if (i >= CAP) { f.lod = 0; continue; }
-      /* behaviour follows size: the arc a creature turns on is its own body
-         lengths across, and a leviathan's is very wide and very slow */
-      /* A shared school clock keeps neighbours swimming together instead of
-         slowly dissolving into independent circles. */
-      const ph = lifeTime * f.school.speed + f.school.phase + (f.phase - f.school.phase) * 0.15;
-      const yaw = ph * 0.42;
-      const orb = f.scale * f.orbit;
-      dummy.position.set(
-        f.x + Math.cos(yaw) * orb,
-        f.y + Math.sin(ph * 1.7) * f.scale * f.bob,
-        f.z + Math.sin(yaw) * orb);
+      const ph = schoolPhase(f), yaw = ph * 0.42;
+      swimAt(f, ph, dummy.position);
       /* Small fish yield gently; whales keep their course. Bounded offsets
          preserve the file layout and its existing spatial hash. */
       if (!reducedMotion && f.scale < TUNE.bigFrom && !f.netted) {
@@ -3849,7 +4034,7 @@ function frame(nowMs) {
 
   /* 1. the animals, alone, at PX-to-one with their own depth buffer, so they
         still occlude each other */
-  const anyFish = phase === "ocean" && (!!world && nearSet.length > 0 || vegetation?.visible);
+  const anyFish = phase === "ocean" && (!!world && (nearSet.length > 0 || world.folk.length > 0) || vegetation?.visible);
   const showGuide = guide.root.visible || player.root.visible;
   if (anyFish) {
     renderer.setRenderTarget(fishRT);
@@ -3900,10 +4085,10 @@ async function openReal() {
     /* setTimeout, not rAF: rAF never fires in a background tab, so a scan
        started and then tabbed away from would hang forever */
     await new Promise(r => setTimeout(r, 30));
-    const files = await scanHandle(root, progress);
+    const { files, repos } = await scanHandle(root, progress);
     elScan.hidden = true;
     if (!files.length) { openIntro(false); return; }
-    buildWorld(files, root.name, root.name + "/");
+    buildWorld(files, root.name, root.name + "/", repos);
     say(phase === "dock" ? "the water is ready · walk to the edge"
       : (canDelete ? "net a fish, then let it go for good" : "read only · nothing can be deleted"));
   } else {
@@ -3915,7 +4100,7 @@ if (!embedded) $("#open-real").addEventListener("click", openReal);
 if (!embedded) $("#open-demo").addEventListener("click", () => {
   leaveIntro();
   canDelete = false;
-  buildWorld(buildDemo(), "demo drive");
+  buildWorld(buildDemo(), "demo drive", "", DEMO_REPOS, null);
   if (phase === "dock") say("the water is ready · walk to the edge");
 });
 
@@ -3931,13 +4116,13 @@ if (!embedded) {
     /* setTimeout, not rAF: rAF never fires in a background tab, so a scan
        started and then tabbed away from would hang forever */
     await new Promise(r => setTimeout(r, 30));
-    const files = await scanFileList(inp.files, progress);
+    const { files, repos } = await scanFileList(inp.files, progress);
     const label = (inp.files[0].webkitRelativePath || "").split("/")[0] || "folder";
     elScan.hidden = true;
     canDelete = false;
     inp.value = "";
     if (!files.length) { openIntro(false); return; }
-    buildWorld(files, label);
+    buildWorld(files, label, "", repos);
     say(phase === "dock" ? "the water is ready · walk to the edge"
       : "read only · this browser cannot delete");
   });
@@ -3951,6 +4136,7 @@ if (!embedded) window.ocean = {
   TUNE, cam, camera, player, updateChaseCamera, get world() { return world; },
   get phase() { return phase; }, buildWorld, buildDemo, beginJump,
   ARCH, net, syncNet, pick, guide, openIntro, advance, get line() { return line; },
+  stations, meet, answer, get tour() { return tour; },
   SEASONAL, get lurker() { return lurker; }, lurk: () => lurker && rise(lifeTime),
 };
 
@@ -3962,7 +4148,7 @@ if (!embedded) window.ocean = {
 let drive = null;                 // what the built world is: { kind, label, count }
 function loadDemo() {
   if (drive?.kind !== "demo") {
-    const built = buildWorld(buildDemo(), "demo drive");
+    const built = buildWorld(buildDemo(), "demo drive", "", DEMO_REPOS, null);
     drive = { kind: "demo", label: "demo drive", count: built.files.length };
   }
   return drive;
@@ -3985,29 +4171,29 @@ function pickFileList() {
 /* resolves null when the picker is cancelled, a drive with count 0 when the
    folder had nothing in it (and the old water is left alone), or the new drive */
 async function loadFolder(onScan) {
-  let files, label, prefix = "";
+  let files, repos, label, prefix = "";
   if (canPick) {
     let dir;
     try { dir = await showDirectoryPicker({ mode: "read" }); }
     catch (e) { if (e.name === "AbortError") return null; throw e; }
     label = dir.name; prefix = dir.name + "/";
     onScan(0, label);
-    files = await scanHandle(dir, onScan);
+    ({ files, repos } = await scanHandle(dir, onScan));
   } else {
     const list = await pickFileList();
     if (!list.length) return null;
     label = (list[0].webkitRelativePath || "").split("/")[0] || "your files";
     onScan(list.length, label);
     await new Promise(r => setTimeout(r, 30));     // let the count paint before the layout
-    files = await scanFileList(list, onScan);
+    ({ files, repos } = await scanFileList(list, onScan));
   }
   if (!files.length) return { kind: "folder", label, count: 0 };
   canDelete = false;
-  buildWorld(files, label, prefix);
+  buildWorld(files, label, prefix, repos);
   return drive = { kind: "folder", label, count: files.length };
 }
 
-if (AUTO_DEMO) buildWorld(buildDemo(), "demo drive");
+if (AUTO_DEMO) buildWorld(buildDemo(), "demo drive", "", DEMO_REPOS, null);
 else stageDock();
 requestAnimationFrame(frame);
 return {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { getUnderwaterInput, setUnderwaterDepth, setUnderwaterSoundOn, UNDERWATER_AUDIO } from "../src/underwater-audio.mjs";
+import { getUnderwaterInput, setUnderwaterDepth, setUnderwaterHush, setUnderwaterSoundOn, UNDERWATER_AUDIO } from "../src/underwater-audio.mjs";
 import * as settings from "../src/music-settings.mjs";
 import { loadSrc } from "./helpers/load-src.mjs";
 
@@ -20,11 +20,14 @@ class Param {
 }
 class Node {
   edges = [];
+  started = [];
   constructor(type) {
     this.kind = type;
     for (const key of ["gain", "frequency", "Q", "threshold", "knee", "ratio", "attack", "release"]) this[key] = new Param();
   }
   connect(node) { this.edges.push(node); return node; }
+  start(time) { this.started.push(time); }
+  stop(time) { assert(time > this.started[0]); }
 }
 class Context {
   currentTime = 0;
@@ -37,6 +40,8 @@ class Context {
   create(type) { const node = new Node(type); this.nodes.push(node); return node; }
   createGain() { return this.create("gain"); }
   createBiquadFilter() { return this.create("filter"); }
+  createOscillator() { return this.create("oscillator"); }
+  createBufferSource() { return this.create("source"); }
   createConvolver() { return this.create("convolver"); }
   createDynamicsCompressor() { return this.create("compressor"); }
   createBuffer(channels, length) {
@@ -107,6 +112,46 @@ setUnderwaterDepth(30);
 setUnderwaterDepth(40);
 assert.equal(filter.frequency.events.length, 1);
 assert.equal(c.state, "suspended");
+
+// Hush, on top of depth. At zero it is not nearly nothing, it is nothing.
+const params = [filter.frequency, bypass.gain, dry.gain, wet.gain];
+const now = () => params.map(param => param.value);
+const calls0 = () => params.reduce((sum, param) => sum + param.calls, 0);
+for (const depth of [0, 0.6, 1, 17.3, 40, 80]) {
+  setUnderwaterDepth(depth);
+  const open = now(), before = calls0();
+  for (const zero of [0, -1, NaN, undefined, "1", -Infinity, Infinity]) setUnderwaterHush(zero);
+  assert.equal(calls0(), before, "no hush schedules nothing");
+  let last = open;
+  const loud = v => v[1] + v[2] + v[3];
+  for (let h = 0.05; h < 1.001; h += 0.05) {
+    setUnderwaterHush(h);
+    const next = now();
+    assert(next[0] < last[0], "hush closes the filter");
+    assert(loud(next) < loud(last), "hush takes the level down");
+    for (const param of params) assert(param.events.length <= 1);
+    last = next;
+  }
+  setUnderwaterHush(5);
+  assert(Math.abs(filter.frequency.value - UNDERWATER_AUDIO.hushCutoff) < 1e-9);
+  assert.equal(bypass.gain.value, 0, "no way round the filter, even at the surface");
+  assert(loud(now()) <= UNDERWATER_AUDIO.hushLevel + 1e-12, "near silence");
+  setUnderwaterHush(0);
+  assert.deepEqual(now(), open, "exactly the sea it was");
+}
+// the diver beside you is still heard, at the depth you are both at
+const closeVolume = c.createGain();
+closeVolume.connect(c.destination);
+const closeInput = getUnderwaterInput(c, closeVolume, false);
+const closeFilter = closeInput.edges.find(node => node.kind === "filter");
+setUnderwaterDepth(40);
+setUnderwaterHush(1);
+assert.equal(bypass.gain.value, 0);
+assert(filter.frequency.value < 100 && closeFilter.frequency.value > 1000);
+setUnderwaterHush(0);
+assert.equal(closeFilter.frequency.value, filter.frequency.value);
+assert.equal(c.buffers.length, 1);
+
 setUnderwaterSoundOn(c, false);
 const secondVolume = c.createGain();
 secondVolume.connect(c.destination);
@@ -121,7 +166,7 @@ const globals = {
   localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
   window: { AudioContext: Context }, setInterval: () => 1, clearInterval() {},
 };
-const sfx = load("sfx.js", globals, "audio, setOn, P");
+const sfx = load("sfx.js", globals, "audio, setOn, P, SFX, sfx, speak");
 const ac = sfx.audio();
 const instruments = [];
 const music = load("music.js", {
@@ -169,6 +214,26 @@ assert(sfxPaths.every(path => path.some(node => node.kind === "gain" && node.gai
 sfx.setOn(false);
 assert([...musicPaths, ...sfxPaths].every(path => path.some(node => node.kind === "gain" && node.gain.value === 0)), "shared mute silences all tails");
 sfx.setOn(true);
+
+// The researcher's gear and voice: audible through a full hush, but still under
+// the same volume and mute. Built once, however many of them sound.
+const lanesBefore = ac.nodes.filter(node => node.kind === "convolver").length;
+setUnderwaterDepth(60);
+setUnderwaterHush(1);
+const sources = () => ac.nodes.filter(node => node.started.length);
+for (const play of [...["lampOn", "lampOff", "flood", "bubbles"].map(name => () => sfx.SFX[name]()), () => sfx.speak("there she is.")]) {
+  const already = new Set(sources());
+  play();
+  const made = sources().filter(node => !already.has(node));
+  assert(made.length > 1);
+  for (const path of made.flatMap(node => paths(node, ac.destination))) {
+    const lane = path.find(node => node.kind === "filter" && node.edges.some(next => next.kind === "convolver"));
+    if (lane) assert(lane.frequency.value > 500, "not hushed");
+    assert(path.some(node => node.kind === "gain" && node.gain.value === sfx.P.master), "under the SFX volume");
+  }
+}
+assert.equal(ac.nodes.filter(node => node.kind === "convolver").length, lanesBefore + 1);
+setUnderwaterHush(0);
 assert([...musicPaths, ...sfxPaths].every(path => !path.some(node => node.kind === "gain" && node.gain.value === 0)));
 setUnderwaterDepth(0);
-console.log("Underwater audio: depth bounds/monotonicity, exact surface bypass, bounded automation, persistent lanes/shared impulse, volume/duck/mute tail routing passed");
+console.log("Underwater audio: depth bounds/monotonicity, hush over depth and its exact zero, the diver's unhushed lane, exact surface bypass, bounded automation, persistent lanes/shared impulse, volume/duck/mute tail routing passed");

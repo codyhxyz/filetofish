@@ -5,6 +5,12 @@ import * as THREE from "three";
 import * as taxonomy from "../../src/taxonomy.mjs";
 import * as lineage from "../../src/lineage.mjs";
 import * as scan from "../../src/scan.mjs";
+import * as format from "../../src/format.mjs";
+import { kit } from "../../src/kit.mjs";
+import * as light from "../../src/dive-light.mjs";
+import * as residents from "../../src/residents.mjs";
+import * as dive from "../../src/guided-dive.mjs";
+import * as stations from "../../src/stations.mjs";
 import { loadSrc } from "./load-src.mjs";
 
 // Run the real ocean runtime, geometry and controller in Node; only DOM, audio
@@ -59,7 +65,8 @@ export function oceanVM({ season = null, search = "?demo" } = {}) {
     scenes = [];
   }
   let clock = 0, nextFrame;
-  const context = vm.createContext({ ...THREE, ...taxonomy, ...lineage, ...scan, WebGLRenderer: Renderer,
+  const context = vm.createContext({ ...THREE, ...taxonomy, ...lineage, ...scan, ...format, kit,
+    ...light, ...residents, ...dive, ...stations, setUnderwaterHush() {}, WebGLRenderer: Renderer,
     document: doc, window: win, location: { search },
     innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
     performance: { now: () => clock },

@@ -15,6 +15,10 @@ const CUES = [
   ["tick", "UI. Opening the dex, toggling sound."],
   ["lunge", "October: something enormous takes the bait. Falling sub thud, lowpassed rumble, the line straining."],
   ["snap", "October: the line parts. Highpassed crack, a falling triangle twang, the reel freewheeling."],
+  ["lampOn", "A researcher's headlamp. A tick, then the filament warming."],
+  ["lampOff", "The same lamp put out: a soft mechanical clunk, and then nothing."],
+  ["flood", "Floodlights thrown. A breaker, its plate, and a low swell as the dark fills up."],
+  ["bubbles", "One breath let go. A short run of rising blips, each smaller than the last."],
   ["voice", "Animalese. One continuous throat for the whole line — three formants gliding between the vowels of the letters' English names, syllables cut into it by the envelope."],
 ];
 

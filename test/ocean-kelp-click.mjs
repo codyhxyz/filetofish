@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import * as THREE from "three";
+import { kit } from "../src/kit.mjs";
 const { PerspectiveCamera, Raycaster, Vector2, Vector3 } = THREE;
 
 // Execute the actual interaction code without needing a browser/WebGL renderer.
@@ -24,7 +25,7 @@ const canvas = {
   setPointerCapture: id => captured.add(id),
   releasePointerCapture: id => captured.delete(id),
 };
-const model = vm.createContext({ ...THREE, TAU: Math.PI * 2,
+const model = vm.createContext({ ...THREE, kit, TAU: Math.PI * 2,
   guideMat: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), guideScene: new THREE.Scene() });
 vm.runInContext(slice("const FUR =", "const guideMat =") +
   slice("function buildGuide()", "/* A small procedural diver"), model);
@@ -44,6 +45,8 @@ const ctx = vm.createContext({
   body: { classList: { toggle: (name, on) => on ? looking.add(name) : looking.delete(name) } },
   cam: { pos: new Vector3(2, 1, -2), vel: new Vector3(), yaw: 0, pitch: 0, yawT: 0, pitchT: 0 },
   keys: new Set(), glide: {}, SWIM_KEYS: [],
+  tour: null, hailed: -1, asking: () => false, paged: () => ctx.talkMode === "fish",
+  talk: f => ctx.talkToFish(f),
   $: selector => sheets[selector],
   clamp: (v, a, b) => Math.max(a, Math.min(b, v)),
   held: () => ctx.talkMode === "intro",

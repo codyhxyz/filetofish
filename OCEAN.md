@@ -496,6 +496,42 @@ same dither+ink pass, quantised to 9 levels at roughly half the pixel size the
 fish get. He is a face a few metres from yours, not a school seen through forty
 metres of water; wearing the school's dither reads as noise on his cheek.
 
+## Somebody lives here
+
+Every project has a researcher living beside it. A project is a folder with a
+`.git` or a manifest in it (`findProjects` in `src/residents.mjs`); if nothing
+under the folder you opened is one, that folder is. Size does not come into it:
+**a project is always a place**, exempt from the two-percent rule that turns
+small folders into furniture, because somebody has to have a there.
+
+**Who they are never changes.** Name, voice, temperament and looks are a hash
+of the project's name, and only that, so the person beside `filetofish` is the
+same person whether you open the repo, the folder above it, or come back in a
+year. What they have to say is worked out fresh from the files.
+
+**The light comes first.** From a distance a station is one amber point in dark
+water, and all of them together are one draw call. Only the nearest six are
+geometry. The divers are drawn sprites, not models (`src/diver-art.mjs`): pixel
+art on the five colour levels the dither passes through untouched.
+
+**What they show you is real.** `discover()` scores what is remarkable about a
+project: one file that dwarfs the rest, a swarm of near-identical small ones,
+something far older than its neighbours, a new arrival, or a handful known one
+by one. The guided dive (`src/guided-dive.mjs`) is paced by which it was. A
+giant gets the lamp switched off, silence, and then the floodlights; a family
+gets no darkness at all. You are led rather than steering, though you can still
+look about, and `E` swims off alone at any point.
+
+**One light, one definition.** `src/dive-light.mjs` is the only light here that
+has a position, and every shader includes the same chunk, so the beam lands on
+the animal, the rock and the diver alike. `uHush` takes everything else away.
+
+**They remember.** At the first hello of a visit they compare the project with
+what they wrote down last time and then write down today: a time, a byte total
+and a 24-bit hash per file name, in this browser's `localStorage`. File names
+themselves are not stored, and nothing is sent anywhere. A renamed file counts
+as one gone and one arrived. The demo drive keeps nothing.
+
 ## Animalese
 
 He speaks, and none of it is a recording. The Animal Crossing trick is to play

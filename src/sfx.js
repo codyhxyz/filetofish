@@ -20,6 +20,17 @@ export const P = {
   voice: { step: 0.056, gain: 0.40, pitch: 306, rise: 1.055,
            f1: 620, f2: 1750, f3: 2740, q: 2.6, tilt: 3400,
            glide: 0.013, fall: 0.13, ask: 0.20, hissGain: 0.17 },
+  /* The researcher's own gear. All of it is heard forty units down or more,
+     where the water keeps nothing over about 650 Hz, so the body of every one
+     of these sits below that. */
+  lampOn: { tickF: 1100, tickDur: 0.03, tickGain: 0.30, toneF0: 190, toneF1: 330, dur: 0.16, toneGain: 0.16,
+            humF0: 98, humF1: 104, humDur: 0.9, humGain: 0.09 },
+  lampOff: { thudF0: 210, thudF1: 74, thudDur: 0.13, thudGain: 0.40, tickF: 700, tickDur: 0.045, tickGain: 0.34,
+             latchStep: 0.07, latchGain: 0.14 },
+  flood: { thudF0: 150, thudF1: 34, thudDur: 0.42, thudGain: 0.62, plateF0: 900, plateF1: 160, plateDur: 0.22, plateGain: 0.60,
+           latchStep: 0.085, latchF0: 330, latchF1: 120, latchDur: 0.12, latchGain: 0.30,
+           swellF0: 55, swellF1: 82.5, swellDur: 3.4, swellGain: 0.30, airF: 260, airGain: 0.12 },
+  bubbles: { clicks: 6, step: 0.085, f0: 260, rise: 1.75, eachRise: 1.12, dur: 0.075, gain: 0.17 },
 };
 const BASE = JSON.parse(JSON.stringify(P));
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -39,7 +50,7 @@ export function loadOverrides() {
 export const resetParams = () => { for (const k in BASE) P[k] = JSON.parse(JSON.stringify(BASE[k])); };
 export const exportParams = () => JSON.stringify(P, null, 2);
 
-let AC = null, BUS = null, MASTER = null, NOISE = null, OUT = null, METER = null;
+let AC = null, BUS = null, NEARBY = null, MASTER = null, NOISE = null, OUT = null, METER = null;
 let ON = true;
 try { ON = localStorage.getItem("ftf.sound") !== "0"; } catch (e) { }
 export const isOn = () => ON;
@@ -67,6 +78,18 @@ export function audio() {
   MASTER.gain.value = P.master;
   if (AC.state === "suspended") AC.resume();
   return AC;
+}
+
+/* what is right beside you when the rest of the sea goes quiet: the diver's
+   voice and gear. The same water and the same volume, minus the hush. Made
+   when first used, because a reverb nobody hears still costs a phone. */
+function nearby() {
+  if (!NEARBY) {
+    const out = AC.createGain();
+    out.connect(MASTER);
+    NEARBY = getUnderwaterInput(AC, out, false);
+  }
+  return NEARBY;
 }
 
 /* Called from inside a real gesture. Phones only count pointerup, touchend,
@@ -119,6 +142,19 @@ function hiss(c, t, dur, peak, type, f0, f1, q, dest) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(bp); bp.connect(g); g.connect(dest || BUS);
   s.start(t); s.stop(t + dur + 0.02);
+}
+
+/* a tone that comes up out of nothing and goes back: no attack to hear */
+function swell(c, t, type, f0, f1, dur, peak, dest) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + dur * 0.35);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(dest);
+  o.start(t); o.stop(t + dur + 0.02);
 }
 
 /* n highpassed clicks over `span`, spaced by k^ease so they slow and fade:
@@ -223,7 +259,7 @@ export function speak(text, opt) {
   const p = P.voice, o = opt || {};
   const out = c.createGain();
   out.gain.value = o.gain === undefined ? 1 : o.gain;
-  out.connect(BUS);
+  out.connect(nearby());
 
   const s = String(text).toLowerCase();
   const base = Math.max(40, p.pitch * (o.pitch || 1));
@@ -383,6 +419,34 @@ export const SFX = {
     const c = audio(); if (!c) return; const t = c.currentTime, p = P.tick;
     hiss(c, t, 0.028, p.hissGain, "highpass", p.hp, p.hp, 0.7);
     bleep(c, t, "sine", p.toneF0, p.toneF1, 0.05, p.toneGain);
+  },
+  lampOn() {                                  // a headlamp: tick, and the filament warming
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.lampOn, out = nearby();
+    hiss(c, t, p.tickDur, p.tickGain, "bandpass", p.tickF, p.tickF, 0.9, out);
+    bleep(c, t, "triangle", p.toneF0, p.toneF1, p.dur, p.toneGain, out);
+    swell(c, t, "sine", p.humF0, p.humF1, p.humDur, p.humGain, out);
+  },
+  lampOff() {                                 // a gloved hand on a big switch; then nothing
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.lampOff, out = nearby();
+    bleep(c, t, "sine", p.thudF0, p.thudF1, p.thudDur, p.thudGain, out);
+    hiss(c, t, p.tickDur, p.tickGain, "lowpass", p.tickF, p.tickF * 0.5, 0.7, out);
+    bleep(c, t + p.latchStep, "triangle", p.thudF0 * 1.4, p.thudF1 * 1.4, p.thudDur * 0.5, p.latchGain, out);
+  },
+  flood() {                                   // the breaker thrown, and the dark filling up
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.flood, out = nearby();
+    bleep(c, t, "sine", p.thudF0, p.thudF1, p.thudDur, p.thudGain, out);
+    hiss(c, t, p.plateDur, p.plateGain, "lowpass", p.plateF0, p.plateF1, 0.8, out);
+    bleep(c, t + p.latchStep, "triangle", p.latchF0, p.latchF1, p.latchDur, p.latchGain, out);
+    [1, 1.5, 2].forEach((k, i) =>
+      swell(c, t + p.latchStep, "sine", p.swellF0 * k, p.swellF1 * k, p.swellDur, p.swellGain / (i + 1), out));
+    hiss(c, t + p.latchStep, p.swellDur, p.airGain, "lowpass", p.airF, p.airF * 0.6, 0.5, out);
+  },
+  bubbles() {                                 // one breath let go: each smaller, so higher, than the last
+    const c = audio(); if (!c) return; const t = c.currentTime, p = P.bubbles, n = Math.round(p.clicks), out = nearby();
+    for (let i = 0; i < n; i++) {
+      const f = p.f0 * p.eachRise ** i;
+      bleep(c, t + (i + wob(i) * 0.6) * p.step, "sine", f, f * p.rise, p.dur, p.gain * (1 - i / n * 0.6), out);
+    }
   },
   voice() {                                   // a line of animalese to tune against
     speak("oh! hello there. welcome to the water, friend.");

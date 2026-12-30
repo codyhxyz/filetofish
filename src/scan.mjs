@@ -33,20 +33,25 @@ async function open({ h, path, rules, ignored }) {
       folders.push({ h: k, path: at, rules, ignored: isIgnored(rules, at) });
     } else if (!skipFile(k.name) && !isIgnored(rules, path + k.name)) files.push({ h: k, path, dir: h });
   }
-  return { folders, files };
+  return { folders, files, repo: isRepo ? path.slice(0, -1) : null };
 }
 
 /* Resolves to [{ name, path, dir, file }]: `path` is the folder under the root,
    "" or "a/b", and `file` the File. Folders go out in waves, and each wave is
    put back in order, so the same folder always comes back the same way round.
-   The root itself is never tested: opening a skipped folder on purpose works. */
-export async function scanFolder(root, { max, onProgress }) {
+   The root itself is never tested: opening a skipped folder on purpose works.
+   `onRepo` hears the path of every folder that holds a .git, which is the one
+   thing about a repo that never becomes a fish. */
+export async function scanFolder(root, { max, onProgress, onRepo }) {
   const out = [];
   const stack = [{ h: root, path: "", rules: [], ignored: false }];
   let painted = performance.now();
   while (stack.length) {
     const wave = (await Promise.all(stack.splice(-FOLDERS_AT_ONCE).map(open))).filter(Boolean);
-    for (const w of wave) stack.push(...w.folders);
+    for (const w of wave) {
+      stack.push(...w.folders);
+      if (w.repo !== null) onRepo?.(w.repo);
+    }
     const files = wave.flatMap(w => w.files);
     /* getFile() is the expensive call and there is no metadata-only API */
     for (let i = 0; i < files.length; i += FILES_AT_ONCE) {
